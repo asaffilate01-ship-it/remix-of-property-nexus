@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import type { Database } from "@/integrations/supabase/types";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,8 +21,9 @@ export const Route = createFileRoute("/_authenticated/work-orders")({
 });
 
 type Property = { id: string; address: string | null; city: string | null };
+type WorkOrderStatus = Database["public"]["Tables"]["work_orders"]["Row"]["status"];
 type WorkOrder = {
-  id: string; title: string; description: string | null; status: string; priority: string;
+  id: string; title: string; description: string | null; status: WorkOrderStatus; priority: string;
   category: string | null; property_id: string | null; scheduled_for: string | null;
   estimated_cost: number | null; actual_cost: number | null; completed_at: string | null;
 };
@@ -104,7 +106,7 @@ function WorkOrdersPage() {
   const setStatus = async (id: string, status: string) => {
     if (writeLock.current || loading || loadError) return;
     const current = rows.find(row => row.id === id);
-    if (!current || current.status === status || !["open", "in_progress", "completed", "cancelled"].includes(status)) return;
+    if (!current || current.status === status || !["open", "in_progress", "on_hold", "completed", "cancelled"].includes(status)) return;
     writeLock.current = true;
     setUpdating(true);
     try {
@@ -140,7 +142,7 @@ function WorkOrdersPage() {
       } />
 
       <div className="flex flex-wrap gap-2">
-        {["all","open","in_progress","completed","cancelled"].map((s) => (
+        {["all","open","in_progress","on_hold","completed","cancelled"].map((s) => (
           <Button key={s} variant={statusFilter === s ? "default" : "outline"} size="sm" className="min-h-11" disabled={loading || loadError} aria-pressed={statusFilter === s} onClick={() => setStatusFilter(s)}>
             {s.replace("_"," ")} {s !== "all" && !loading && !loadError && <span className="ml-1 opacity-60">({rows.filter(r => r.status === s).length})</span>}
           </Button>
@@ -176,7 +178,7 @@ function WorkOrdersPage() {
                   <div className="pt-1 border-t">
                     <Select disabled={updating || saving} value={w.status} onValueChange={(val) => setStatus(w.id, val)}>
                       <SelectTrigger aria-label={`Status of ${w.title}`} className={`min-h-11 text-xs ${statusColor(w.status)}`}><SelectValue /></SelectTrigger>
-                      <SelectContent>{["open","in_progress","completed","cancelled"].map((s) => <SelectItem key={s} value={s}>{s.replace("_"," ")}</SelectItem>)}</SelectContent>
+                      <SelectContent>{["open","in_progress","on_hold","completed","cancelled"].map((s) => <SelectItem key={s} value={s}>{s.replace("_"," ")}</SelectItem>)}</SelectContent>
                     </Select>
                   </div>
                 </CardContent>
