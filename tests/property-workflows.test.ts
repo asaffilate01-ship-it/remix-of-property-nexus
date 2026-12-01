@@ -4,6 +4,18 @@ import assert from "node:assert/strict";
 import { parseStatementCsv, parseStatementLines, statementAmount, statementDate } from "../src/lib/statement-import.ts";
 import { statementBatch, statementId } from "../src/lib/statement-batch.ts";
 
+import { agencyActions } from "../src/lib/agency-action-centre.ts";
+const agencySnapshot = { urgent_work_orders: 0, overdue_compliance: 0, arrears_count: 0, upcoming_compliance: 0, open_leads: 0, viewings_next_7d: 0, draft_listings: 0 };
+test("agency action centre prioritises urgent repair and expiry evidence before sales activity", () => {
+  const actions = agencyActions({ ...agencySnapshot, urgent_work_orders: 2, overdue_compliance: 1, arrears_count: 3, open_leads: 9 });
+  assert.deepEqual(actions.map(a => [a.route, a.count]), [["/work-orders",2],["/compliance",1],["/arrears",3],["/leads",9]]);
+  assert.deepEqual(agencyActions(agencySnapshot), []);
+});
+test("agency action centre rejects unknown or invalid counts", () => {
+  assert.throws(() => agencyActions({ ...agencySnapshot, urgent_work_orders: -1 }));
+  assert.throws(() => agencyActions({ ...agencySnapshot, open_leads: NaN }));
+});
+
 test("German CSV supports decimal commas, thousands, quoted separators and multiline text", () => {
  const { rows } = parseStatementCsv('Datum;Betrag;Name;Verwendungszweck\n24.10.2026;1.234,56;"Müller; GmbH";"Miete\nOktober"\n25.10.2026;-15,50;Bank;Gebühr');
  assert.equal(rows[0].amount, 1234.56); assert.equal(rows[0].counterparty, "Müller; GmbH"); assert.equal(rows[0].purpose, "Miete\nOktober"); assert.equal(rows[1].amount, -15.5);
@@ -78,16 +90,4 @@ test("statement demo requires explicit review of each line", () => {
   assert.throws(() => summarizeDemoReview(DEMO_STATEMENT_ROWS, { ...choices, a2: "rent" }), /category/i);
   assert.throws(() => summarizeDemoReview([...DEMO_STATEMENT_ROWS, DEMO_STATEMENT_ROWS[0]], {}), /duplicate/i);
   assert.throws(() => summarizeDemoStatement([{...DEMO_STATEMENT_ROWS[0], amountMinor: Number.NaN}]), /amount/i);
-});
-
-import { agencyActions } from "../src/lib/agency-action-centre.ts";
-const agencySnapshot = { urgent_work_orders: 0, overdue_compliance: 0, arrears_count: 0, upcoming_compliance: 0, open_leads: 0, viewings_next_7d: 0, draft_listings: 0 };
-test("agency action centre prioritises urgent repair and expiry evidence before sales activity", () => {
-  const actions = agencyActions({ ...agencySnapshot, urgent_work_orders: 2, overdue_compliance: 1, arrears_count: 3, open_leads: 9 });
-  assert.deepEqual(actions.map(a => [a.route, a.count]), [["/work-orders",2],["/compliance",1],["/arrears",3],["/leads",9]]);
-  assert.deepEqual(agencyActions(agencySnapshot), []);
-});
-test("agency action centre rejects unknown or invalid counts", () => {
-  assert.throws(() => agencyActions({ ...agencySnapshot, urgent_work_orders: -1 }));
-  assert.throws(() => agencyActions({ ...agencySnapshot, open_leads: NaN }));
 });
