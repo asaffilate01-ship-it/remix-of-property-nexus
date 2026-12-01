@@ -106,3 +106,24 @@ test("inbox message ordering handles timestamp offsets and stable ties", () => {
   const c = { id: "c", thread_id: "t", created_at: "2026-11-25T06:01:00Z" };
   assert.deepEqual(mergeThreadMessages("t", [c, b, a], []), [a, b, c]);
 });
+
+import { parseListingDraft, listingRoomCount, canReviewListingDraft } from "../src/lib/listing-draft.ts";
+test("AI listing studio rejects invalid or incomplete provider output", () => {
+  const draft = { headline: "A bright home", short: "A home in London.", long: "Verified description.", bullets: ["Garden"], caption: "Explore this home." };
+  assert.deepEqual(parseListingDraft(JSON.stringify(draft)), draft);
+  for (const bad of [null, "not JSON", "{}", JSON.stringify({...draft, headline:" "}), JSON.stringify({...draft, bullets:[42]}), JSON.stringify({...draft, long:"x".repeat(6001)}), JSON.stringify({...draft, unexpected:true})]) {
+    assert.throws(() => parseListingDraft(bad), /invalid listing copy/i);
+  }
+});
+test("unknown room counts are not converted into zero and review is tied to listing/version", () => {
+  assert.equal(listingRoomCount(null), "Not recorded");
+  assert.equal(listingRoomCount(-1), "Not recorded");
+  assert.equal(listingRoomCount(0), 0);
+  assert.equal(listingRoomCount(3), 3);
+  const draft = { listingId: "a", version: "2026-12-01T10:00:00Z" };
+  assert.equal(canReviewListingDraft("a", draft, "Verified description."), true);
+  assert.equal(canReviewListingDraft("b", draft, "Verified description."), false);
+  assert.equal(canReviewListingDraft("a", {...draft, version:""}, "Verified description."), false);
+  assert.equal(canReviewListingDraft("a", draft, " "), false);
+  assert.equal(canReviewListingDraft("a", draft, "x".repeat(6001)), false);
+});
