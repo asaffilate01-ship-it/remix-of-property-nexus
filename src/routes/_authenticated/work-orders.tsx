@@ -1,4 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { useServerFn } from "@tanstack/react-start";
+import { updateWorkOrderState } from "@/lib/work-order-state.functions";
+import { allowedWorkOrderStatuses, canManageWorkOrders, WORK_ORDER_STATUSES } from "@/lib/work-order-state";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
@@ -25,14 +28,20 @@ type WorkOrderStatus = Database["public"]["Tables"]["work_orders"]["Row"]["statu
 type WorkOrder = {
   id: string; title: string; description: string | null; status: WorkOrderStatus; priority: string;
   category: string | null; property_id: string | null; scheduled_for: string | null;
-  estimated_cost: number | null; actual_cost: number | null; completed_at: string | null;
+  estimated_cost: number | null; actual_cost: number | null; completed_at: string | null; updated_at: string;
 };
 
 const empty = { title: "", description: "", status: "open" as WorkOrderStatus, priority: "medium" as Database["public"]["Enums"]["work_order_priority"], category: "", property_id: "", scheduled_for: "", estimated_cost: 0 };
 
 function WorkOrdersPage() {
+  const { user } = Route.useRouteContext();
+  return <WorkOrdersWorkspace key={user.id} />;
+}
+
+function WorkOrdersWorkspace() {
   const { role, user } = Route.useRouteContext();
-  const canCreate = role === "admin" || role === "agent" || role === "landlord";
+  const canCreate = canManageWorkOrders(role);
+  const updateState = useServerFn(updateWorkOrderState);
   const [rows, setRows] = useState<WorkOrder[]>([]);
   const [properties, setProperties] = useState<Property[]>([]);
   const [loading, setLoading] = useState(true);
@@ -50,6 +59,8 @@ function WorkOrdersPage() {
     setLoading(true);
     setLoadError(false);
     try {
+      const { data: auth, error: authError } = await supabase.auth.getUser();
+      if (authError || auth.user?.id !== user.id) throw new Error("Session unavailable");
       const [w, p] = await Promise.all([
         collectPages((from, to) => supabase.from("work_orders").select("*").order("created_at", { ascending: false }).order("id").range(from, to)),
         collectPages((from, to) => supabase.from("properties").select("id, agency_id, address, city").order("id").range(from, to)),
@@ -66,7 +77,7 @@ function WorkOrdersPage() {
       if (version === loadVersion.current) setLoading(false);
     }
   };
-  useEffect(() => { void load(); return () => { loadVersion.current++; }; }, []);
+  useEffect(() => { void load(); return () => { loadVersion.current++; }; }, [user.id]);
 
   const propById = useMemo(() => new Map(properties.map((p) => [p.id, p])), [properties]);
   const filtered = useMemo(() => statusFilter === "all" ? rows : rows.filter((r) => r.status === statusFilter), [rows, statusFilter]);
@@ -74,7 +85,7 @@ function WorkOrdersPage() {
   const save = async () => {
     if (writeLock.current || loading || loadError || !canCreate) return;
     if (!form.title.trim() || form.title.trim().length > 200) return toast.error("Enter a title of 1–200 characters.");
-    if (!Number.isFinite(form.estimated_cost) || form.estimated_cost < 0 || form.estimated_cost > 100_000_000) return toast.error("Enter a valid non-negative estimated cost.");
+    if (!Number.isFinite(form.estimated_cost) || form.estimated_cost < 0 || form.estimated_cost > 99_999_999.99) return toast.error("Enter a valid non-negative estimated cost.");
     const schedule = form.scheduled_for ? new Date(form.scheduled_for) : null;
     if (schedule && !Number.isFinite(schedule.getTime())) return toast.error("Enter a valid scheduled date.");
     writeLock.current = true;
@@ -128,13 +139,11 @@ function WorkOrdersPage() {
   const setStatus = async (id: string, status: string) => {
     if (writeLock.current || loading || loadError) return;
     const current = rows.find(row => row.id === id);
-    if (!current || current.status === status || !["open", "in_progress", "on_hold", "completed", "cancelled"].includes(status)) return;
+    if (!current || current.status === status || !allowedWorkOrderStatuses(role, current.status).includes(status as WorkOrderStatus)) return;
     writeLock.current = true;
     setUpdating(true);
     try {
-      const updates: any = { status, completed_at: status === "completed" ? new Date().toISOString() : null };
-      const { data, error } = await supabase.from("work_orders").update(updates).eq("id", id).eq("status", current.status).select("id").maybeSingle();
-      if (error || !data) throw error ?? new Error("Work order changed or unavailable");
+      await updateState({ data: { id, version: current.updated_at, status: status as WorkOrderStatus } });
       toast.success("Work order updated");
       await load();
     } catch {
@@ -164,7 +173,7 @@ function WorkOrdersPage() {
       } />
 
       <div className="flex flex-wrap gap-2">
-        {["all","open","in_progress","on_hold","completed","cancelled"].map((s) => (
+        {["all", ...WORK_ORDER_STATUSES].map((s) => (
           <Button key={s} variant={statusFilter === s ? "default" : "outline"} size="sm" className="min-h-11" disabled={loading || loadError} aria-pressed={statusFilter === s} onClick={() => setStatusFilter(s)}>
             {s.replace("_"," ")} {s !== "all" && !loading && !loadError && <span className="ml-1 opacity-60">({rows.filter(r => r.status === s).length})</span>}
           </Button>
@@ -198,9 +207,9 @@ function WorkOrdersPage() {
                     {w.scheduled_for && <Badge variant="secondary" className="font-normal">{new Date(w.scheduled_for).toLocaleDateString()}</Badge>}
                   </div>
                   <div className="pt-1 border-t">
-                    <Select disabled={updating || saving} value={w.status} onValueChange={(val) => setStatus(w.id, val)}>
+                    <Select disabled={updating || saving || allowedWorkOrderStatuses(role, w.status).length === 1} value={w.status} onValueChange={(val) => setStatus(w.id, val)}>
                       <SelectTrigger aria-label={`Status of ${w.title}`} className={`min-h-11 text-xs ${statusColor(w.status)}`}><SelectValue /></SelectTrigger>
-                      <SelectContent>{["open","in_progress","on_hold","completed","cancelled"].map((s) => <SelectItem key={s} value={s}>{s.replace("_"," ")}</SelectItem>)}</SelectContent>
+                      <SelectContent>{allowedWorkOrderStatuses(role, w.status).map((s) => <SelectItem key={s} value={s}>{s.replace("_"," ")}</SelectItem>)}</SelectContent>
                     </Select>
                   </div>
                 </CardContent>
