@@ -150,3 +150,21 @@ test("maintenance completion timestamps are consistent with status changes", () 
   assert.deepEqual(workOrderStatePatch("agent", completed, { priority: "high" }, now), { priority: "high" });
   assert.throws(() => workOrderStatePatch("contractor", completed, { status: "in_progress" }, now), /Status/);
 });
+
+import { canCoordinateMaintenance, canReassignMaintenance, maintenanceContactEligibility } from "../src/lib/maintenance-coordination.ts";
+test("maintenance coordinator checks contact eligibility, dates and agency roles", () => {
+  const today = "2026-12-01";
+  const base = { is_active: true, contact_type: "plumber", insurance_expires_at: "2026-12-31" };
+  assert.equal(maintenanceContactEligibility(base, today), "eligible");
+  assert.equal(maintenanceContactEligibility({ ...base, insurance_expires_at: "2026-11-30" }, today), "insurance_expired");
+  assert.equal(maintenanceContactEligibility({ ...base, insurance_expires_at: null }, today), "insurance_unknown");
+  assert.equal(maintenanceContactEligibility({ ...base, insurance_expires_at: "unknown" }, today), "insurance_unknown");
+  assert.equal(maintenanceContactEligibility({ ...base, is_active: false }, today), "unavailable");
+  assert.equal(maintenanceContactEligibility({ ...base, contact_type: "solicitor" }, today), "unavailable");
+  assert.equal(canCoordinateMaintenance("agent"), true);
+  assert.equal(canCoordinateMaintenance("tenant"), false);
+  assert.equal(canCoordinateMaintenance("contractor"), false);
+  assert.equal(canReassignMaintenance("completed"), false);
+  assert.equal(canReassignMaintenance("cancelled"), false);
+  assert.equal(canReassignMaintenance("on_hold"), true);
+});
