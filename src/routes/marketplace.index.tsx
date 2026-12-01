@@ -329,10 +329,9 @@ function MarketplacePage() {
             />
 
             <AiSearchBar
-              onApply={(filters, summary) => {
-                if (filters.city) setWhere(filters.city);
-                else if (filters.postcode) setWhere(filters.postcode);
-                if (filters.q !== undefined) setQ(filters.q ?? "");
+              onApply={(filters, summary, mode) => {
+                setWhere(filters.city ?? filters.postcode ?? "");
+                setQ(filters.q ?? "");
                 setBbox(null);
                 setPolygon(null);
                 navigate({
@@ -352,7 +351,8 @@ function MarketplacePage() {
                     q: filters.q,
                   },
                 });
-                toast.success(summary);
+                if (mode === "keyword") toast.info(summary);
+                else toast.success(summary);
               }}
             />
 
@@ -664,7 +664,7 @@ const AI_EXAMPLES = [
 function AiSearchBar({
   onApply,
 }: {
-  onApply: (filters: AiSearchFilters, summary: string) => void;
+  onApply: (filters: AiSearchFilters, summary: string, mode: "ai" | "keyword") => void;
 }) {
   const parse = useServerFn(aiParseSearch);
   const [value, setValue] = useState("");
@@ -672,11 +672,11 @@ function AiSearchBar({
 
   const run = async (text: string) => {
     const query = text.trim();
-    if (query.length < 3 || busy) return;
+    if (query.length < 3 || query.length > 300 || busy) return;
     setBusy(true);
     try {
       const res = await parse({ data: { query } });
-      onApply(res.filters, res.summary);
+      onApply(res.filters, res.summary, res.mode);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "AI search failed");
     } finally {
@@ -699,9 +699,11 @@ function AiSearchBar({
           onChange={(e) => setValue(e.target.value)}
           placeholder="Describe your ideal home — AI will set the filters"
           aria-label="AI property search"
+          maxLength={300}
+          disabled={busy}
           className="h-10 min-w-0 flex-1 bg-transparent text-sm text-white placeholder:text-white/60 focus:outline-none"
         />
-        <Button type="submit" size="sm" disabled={busy} className="h-9 shrink-0">
+        <Button type="submit" size="sm" disabled={busy || value.trim().length < 3} className="min-h-11 shrink-0">
           {busy ? "Thinking…" : "Ask AI"}
         </Button>
       </form>
@@ -710,6 +712,7 @@ function AiSearchBar({
           <button
             key={ex}
             type="button"
+            disabled={busy}
             onClick={() => {
               setValue(ex);
               void run(ex);
