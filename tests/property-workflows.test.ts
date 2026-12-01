@@ -127,3 +127,26 @@ test("unknown room counts are not converted into zero and review is tied to list
   assert.equal(canReviewListingDraft("a", draft, " "), false);
   assert.equal(canReviewListingDraft("a", draft, "x".repeat(6001)), false);
 });
+
+import { allowedWorkOrderStatuses, workOrderStatePatch, canManageWorkOrders } from "../src/lib/work-order-state.ts";
+test("maintenance permissions distinguish tenants, assigned trades and agency managers", () => {
+  const current = { status: "open", priority: "medium", completed_at: null } as const;
+  assert.deepEqual(allowedWorkOrderStatuses("tenant", "open"), ["open"]);
+  assert.deepEqual(allowedWorkOrderStatuses("contractor", "completed"), ["completed"]);
+  assert.ok(allowedWorkOrderStatuses("agent", "completed").includes("open"));
+  assert.equal(canManageWorkOrders("landlord"), true);
+  assert.equal(canManageWorkOrders("contractor"), false);
+  assert.throws(() => workOrderStatePatch("tenant", current, { status: "completed" }, "2026-12-01T09:00:00Z"), /read-only/);
+  assert.throws(() => workOrderStatePatch("contractor", current, { priority: "emergency" }, "2026-12-01T09:00:00Z"), /Priority/);
+  assert.throws(() => workOrderStatePatch("contractor", current, { status: "cancelled" }, "2026-12-01T09:00:00Z"), /Status/);
+});
+test("maintenance completion timestamps are consistent with status changes", () => {
+  const current = { status: "in_progress", priority: "medium", completed_at: null } as const;
+  const now = "2026-12-01T09:00:00Z";
+  assert.deepEqual(workOrderStatePatch("contractor", current, { status: "completed" }, now), { status: "completed", completed_at: now });
+  const completed = { ...current, status: "completed", completed_at: now } as const;
+  assert.deepEqual(workOrderStatePatch("agent", completed, { status: "open" }, now), { status: "open", completed_at: null });
+  assert.deepEqual(workOrderStatePatch("agent", completed, { status: "completed" }, now), {});
+  assert.deepEqual(workOrderStatePatch("agent", completed, { priority: "high" }, now), { priority: "high" });
+  assert.throws(() => workOrderStatePatch("contractor", completed, { status: "in_progress" }, now), /Status/);
+});
