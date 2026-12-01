@@ -5,6 +5,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { AgencyActionCentre } from "./AgencyActionCentre";
 import { IsoIcon } from "@/components/iso/IsoIcon";
 import {
   Inbox, CalendarDays, Gavel, Tag, Kanban, Handshake, Users, ArrowRight,
@@ -20,7 +21,7 @@ type Stats = {
   inspectionsDue: number;
 };
 
-export function AgentDashboard({ name }: { name: string }) {
+export function AgentDashboard({ name, userId }: { name: string; userId: string }) {
   const [stats, setStats] = useState<Stats | null>(null);
   const [recent, setRecent] = useState<{ id: string; name: string; created_at: string }[]>([]);
   const [loading, setLoading] = useState(true);
@@ -33,23 +34,33 @@ export function AgentDashboard({ name }: { name: string }) {
     setError(null);
     void (async () => {
       try {
+      const [auth, owned, memberships] = await Promise.all([
+        supabase.auth.getUser(),
+        supabase.from("agencies").select("id").eq("owner_id", userId).limit(2),
+        supabase.from("agency_members").select("agency_id").eq("user_id", userId).limit(2),
+      ]);
+      if (auth.error || auth.data.user?.id !== userId || owned.error || memberships.error) throw new Error("Agency unavailable");
+      const ids = [...new Set([...(owned.data ?? []).map(row => row.id), ...(memberships.data ?? []).map(row => row.agency_id)])];
+      if (ids.length !== 1) throw new Error("Select a single authorised agency");
+      const agencyId = ids[0];
       const weekStart = new Date();
       weekStart.setHours(0, 0, 0, 0);
       weekStart.setDate(weekStart.getDate() - ((weekStart.getDay() + 6) % 7));
       const weekEnd = new Date(weekStart);
       weekEnd.setDate(weekEnd.getDate() + 7);
       const [ld, lst, dl, vw, of, insp, recentLeads] = await Promise.all([
-        supabase.from("leads").select("id", { count: "exact", head: true }).eq("status", "new"),
-        supabase.from("listings").select("id", { count: "exact", head: true }).eq("status", "published"),
-        supabase.from("deals").select("id", { count: "exact", head: true }).not("stage", "in", '("won","lost")'),
-        supabase.from("viewings").select("id", { count: "exact", head: true }).gte("scheduled_at", weekStart.toISOString()).lt("scheduled_at", weekEnd.toISOString()),
-        supabase.from("offers").select("id", { count: "exact", head: true }).in("status", ["pending", "countered"]),
-        supabase.from("work_orders").select("id", { count: "exact", head: true }).ilike("category", "%inspection%").neq("status", "completed"),
-        supabase.from("leads").select("id,name,created_at").order("created_at", { ascending: false }).limit(6),
+        supabase.from("leads").select("id", { count: "exact", head: true }).eq("agency_id", agencyId).eq("status", "new"),
+        supabase.from("listings").select("id", { count: "exact", head: true }).eq("agency_id", agencyId).eq("status", "published"),
+        supabase.from("deals").select("id", { count: "exact", head: true }).eq("agency_id", agencyId).not("stage", "in", '("won","lost")'),
+        supabase.from("viewings").select("id", { count: "exact", head: true }).eq("agency_id", agencyId).gte("scheduled_at", weekStart.toISOString()).lt("scheduled_at", weekEnd.toISOString()).in("status", ["pending", "confirmed"]),
+        supabase.from("offers").select("id", { count: "exact", head: true }).eq("agency_id", agencyId).in("status", ["pending", "countered"]),
+        supabase.from("work_orders").select("id", { count: "exact", head: true }).eq("agency_id", agencyId).ilike("category", "%inspection%").in("status", ["open", "in_progress", "on_hold"]),
+        supabase.from("leads").select("id,name,created_at").eq("agency_id", agencyId).order("created_at", { ascending: false }).limit(6),
       ]);
-      for (const result of [ld, lst, dl, vw, of, insp, recentLeads]) {
-        if (result.error) throw new Error(result.error.message);
+      for (const result of [ld, lst, dl, vw, of, insp]) {
+        if (result.error || result.count === null) throw new Error("Unable to verify agency counts.");
       }
+      if (recentLeads.error) throw new Error("Unable to verify recent enquiries.");
       if (!active) return;
       setStats({
         leads: ld.count ?? 0,
@@ -71,7 +82,7 @@ export function AgentDashboard({ name }: { name: string }) {
       }
     })();
     return () => { active = false; };
-  }, [reload]);
+  }, [reload, userId]);
 
   if (loading) {
     return <div role="status" aria-live="polite" className="rounded-xl border bg-card p-8 text-sm text-muted-foreground">Loading your agency workspace…</div>;
@@ -119,18 +130,20 @@ export function AgentDashboard({ name }: { name: string }) {
         </div>
       </div>
 
+      <AgencyActionCentre userId={userId} />
+
       <Tabs defaultValue="pipeline" className="space-y-4">
-        <TabsList className="bg-muted/50">
-          <TabsTrigger value="pipeline" className="gap-1.5"><Briefcase className="h-3.5 w-3.5" /> Pipeline</TabsTrigger>
-          <TabsTrigger value="stock" className="gap-1.5"><Tag className="h-3.5 w-3.5" /> Stock</TabsTrigger>
-          <TabsTrigger value="activity" className="gap-1.5"><Activity className="h-3.5 w-3.5" /> Activity</TabsTrigger>
+        <TabsList className="grid w-full grid-cols-3 min-h-11 h-auto bg-muted/50 sm:inline-flex sm:w-auto">
+          <TabsTrigger value="pipeline" className="gap-1.5 min-h-10"><Briefcase className="h-3.5 w-3.5" /> Pipeline</TabsTrigger>
+          <TabsTrigger value="stock" className="gap-1.5 min-h-10"><Tag className="h-3.5 w-3.5" /> Stock</TabsTrigger>
+          <TabsTrigger value="activity" className="gap-1.5 min-h-10"><Activity className="h-3.5 w-3.5" /> Activity</TabsTrigger>
         </TabsList>
 
         <TabsContent value="pipeline" className="space-y-4">
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {pipelineTiles.map((t) => (
               <Link key={t.label} to={t.to}>
-                <Card className="group border-0 shadow-card hover:shadow-lg hover:-translate-y-0.5 transition-all overflow-hidden">
+                <Card className="group border-0 shadow-card hover:shadow-lg motion-safe:hover:-translate-y-0.5 motion-safe:transition-all overflow-hidden">
                   <CardContent className={`p-5 bg-gradient-to-br ${t.tone}`}>
                     <t.icon className="h-5 w-5 text-accent mb-3" />
                     <div className="text-3xl font-bold">{t.value}</div>
@@ -146,7 +159,7 @@ export function AgentDashboard({ name }: { name: string }) {
           <div className="grid sm:grid-cols-3 gap-4">
             <StockCard icon={Tag} label="Live listings" value={stats.liveListings} to="/listings" />
             <StockCard icon={ClipboardList} label="Inspections due" value={stats.inspectionsDue} to="/inspections" />
-            <StockCard icon={Handshake} label="Sales pipeline" value={stats.pipelineOpen} to="/sales" />
+            <StockCard icon={Handshake} label="Lettings pipeline" value={stats.pipelineOpen} to="/pipeline" />
           </div>
           <Card className="border-0 shadow-card bg-gradient-to-br from-primary/5 to-accent/5">
             <CardContent className="p-6">
@@ -154,7 +167,7 @@ export function AgentDashboard({ name }: { name: string }) {
               <p className="text-sm text-muted-foreground mb-3">Manage branches, members and roles.</p>
               <div className="flex gap-2">
                 <Button asChild variant="outline" size="sm"><Link to="/branches">Branches</Link></Button>
-                <Button asChild variant="outline" size="sm"><Link to="/agency">Team</Link></Button>
+                <Button asChild variant="outline" size="sm"><Link to="/team">Team</Link></Button>
                 <Button asChild size="sm"><Link to="/reports"><BarChart3 className="mr-1 h-3 w-3" /> Reports</Link></Button>
               </div>
             </CardContent>
