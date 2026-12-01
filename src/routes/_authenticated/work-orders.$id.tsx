@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { updateWorkOrderState } from "@/lib/work-order-state.functions";
+import { MaintenanceCoordination } from "@/components/maintenance/MaintenanceCoordination";
 import { allowedWorkOrderStatuses, canManageWorkOrders, WORK_ORDER_PRIORITIES, type WorkOrderStatus, type WorkOrderPriority } from "@/lib/work-order-state";
 import { roleCanAccessPath } from "@/lib/route-access";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -81,12 +82,12 @@ function WorkOrderDetail() {
   const contact = (data as { contacts?: { id: string; full_name: string; email: string | null; phone: string | null } | null }).contacts;
 
   return (
-    <div className="space-y-6 max-w-3xl">
+    <div className="space-y-6 max-w-5xl mx-auto">
       <BackLink />
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div className="min-w-0">
-          <h1 className="text-2xl font-semibold tracking-tight flex items-center gap-2">
-            <Wrench className="h-5 w-5 text-muted-foreground" /> {data.title}
+          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight flex items-start gap-2 break-words">
+            <Wrench className="mt-1 h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" /> <span className="min-w-0 break-words">{data.title}</span>
           </h1>
           <p className="text-sm text-muted-foreground">
             Created {data.created_at ? format(new Date(data.created_at), "d MMM yyyy") : ""}
@@ -162,7 +163,8 @@ function WorkOrderDetail() {
         )}
         <Badge variant="secondary" className="capitalize">{data.priority}</Badge>
         <Badge variant="outline" className="capitalize">{data.status.replace(/_/g, " ")}</Badge>
-      </div>
+        <MaintenanceCoordination key={user.id + ":" + id} id={id} userId={user.id} version={data.updated_at} />
+    </div>
     </div>
   );
 }
