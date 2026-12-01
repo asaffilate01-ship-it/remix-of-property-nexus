@@ -163,8 +163,8 @@ function WorkOrderDetail() {
         )}
         <Badge variant="secondary" className="capitalize">{data.priority}</Badge>
         <Badge variant="outline" className="capitalize">{data.status.replace(/_/g, " ")}</Badge>
-        <MaintenanceCoordination key={user.id + ":" + id} id={id} userId={user.id} version={data.updated_at} />
-    </div>
+      </div>
+      <MaintenanceCoordination key={user.id + ":" + id} id={id} userId={user.id} version={data.updated_at} />
     </div>
   );
 }
