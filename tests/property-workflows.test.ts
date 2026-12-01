@@ -79,3 +79,15 @@ test("statement demo requires explicit review of each line", () => {
   assert.throws(() => summarizeDemoReview([...DEMO_STATEMENT_ROWS, DEMO_STATEMENT_ROWS[0]], {}), /duplicate/i);
   assert.throws(() => summarizeDemoStatement([{...DEMO_STATEMENT_ROWS[0], amountMinor: Number.NaN}]), /amount/i);
 });
+
+import { agencyActions } from "../src/lib/agency-action-centre.ts";
+const agencySnapshot = { urgent_work_orders: 0, overdue_compliance: 0, arrears_count: 0, upcoming_compliance: 0, open_leads: 0, viewings_next_7d: 0, draft_listings: 0 };
+test("agency action centre prioritises urgent repair and expiry evidence before sales activity", () => {
+  const actions = agencyActions({ ...agencySnapshot, urgent_work_orders: 2, overdue_compliance: 1, arrears_count: 3, open_leads: 9 });
+  assert.deepEqual(actions.map(a => [a.route, a.count]), [["/work-orders",2],["/compliance",1],["/arrears",3],["/leads",9]]);
+  assert.deepEqual(agencyActions(agencySnapshot), []);
+});
+test("agency action centre rejects unknown or invalid counts", () => {
+  assert.throws(() => agencyActions({ ...agencySnapshot, urgent_work_orders: -1 }));
+  assert.throws(() => agencyActions({ ...agencySnapshot, open_leads: NaN }));
+});
