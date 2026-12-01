@@ -34,23 +34,33 @@ export function AgentDashboard({ name, userId }: { name: string; userId: string 
     setError(null);
     void (async () => {
       try {
+      const [auth, owned, memberships] = await Promise.all([
+        supabase.auth.getUser(),
+        supabase.from("agencies").select("id").eq("owner_id", userId).limit(2),
+        supabase.from("agency_members").select("agency_id").eq("user_id", userId).limit(2),
+      ]);
+      if (auth.error || auth.data.user?.id !== userId || owned.error || memberships.error) throw new Error("Agency unavailable");
+      const ids = [...new Set([...(owned.data ?? []).map(row => row.id), ...(memberships.data ?? []).map(row => row.agency_id)])];
+      if (ids.length !== 1) throw new Error("Select a single authorised agency");
+      const agencyId = ids[0];
       const weekStart = new Date();
       weekStart.setHours(0, 0, 0, 0);
       weekStart.setDate(weekStart.getDate() - ((weekStart.getDay() + 6) % 7));
       const weekEnd = new Date(weekStart);
       weekEnd.setDate(weekEnd.getDate() + 7);
       const [ld, lst, dl, vw, of, insp, recentLeads] = await Promise.all([
-        supabase.from("leads").select("id", { count: "exact", head: true }).eq("status", "new"),
-        supabase.from("listings").select("id", { count: "exact", head: true }).eq("status", "published"),
-        supabase.from("deals").select("id", { count: "exact", head: true }).not("stage", "in", '("won","lost")'),
-        supabase.from("viewings").select("id", { count: "exact", head: true }).gte("scheduled_at", weekStart.toISOString()).lt("scheduled_at", weekEnd.toISOString()).in("status", ["pending", "confirmed"]),
-        supabase.from("offers").select("id", { count: "exact", head: true }).in("status", ["pending", "countered"]),
-        supabase.from("work_orders").select("id", { count: "exact", head: true }).ilike("category", "%inspection%").in("status", ["open", "in_progress", "on_hold"]),
-        supabase.from("leads").select("id,name,created_at").order("created_at", { ascending: false }).limit(6),
+        supabase.from("leads").select("id", { count: "exact", head: true }).eq("agency_id", agencyId).eq("status", "new"),
+        supabase.from("listings").select("id", { count: "exact", head: true }).eq("agency_id", agencyId).eq("status", "published"),
+        supabase.from("deals").select("id", { count: "exact", head: true }).eq("agency_id", agencyId).not("stage", "in", '("won","lost")'),
+        supabase.from("viewings").select("id", { count: "exact", head: true }).eq("agency_id", agencyId).gte("scheduled_at", weekStart.toISOString()).lt("scheduled_at", weekEnd.toISOString()).in("status", ["pending", "confirmed"]),
+        supabase.from("offers").select("id", { count: "exact", head: true }).eq("agency_id", agencyId).in("status", ["pending", "countered"]),
+        supabase.from("work_orders").select("id", { count: "exact", head: true }).eq("agency_id", agencyId).ilike("category", "%inspection%").in("status", ["open", "in_progress", "on_hold"]),
+        supabase.from("leads").select("id,name,created_at").eq("agency_id", agencyId).order("created_at", { ascending: false }).limit(6),
       ]);
-      for (const result of [ld, lst, dl, vw, of, insp, recentLeads]) {
-        if (result.error) throw new Error(result.error.message);
+      for (const result of [ld, lst, dl, vw, of, insp]) {
+        if (result.error || result.count === null) throw new Error("Unable to verify agency counts.");
       }
+      if (recentLeads.error) throw new Error("Unable to verify recent enquiries.");
       if (!active) return;
       setStats({
         leads: ld.count ?? 0,
@@ -72,7 +82,7 @@ export function AgentDashboard({ name, userId }: { name: string; userId: string 
       }
     })();
     return () => { active = false; };
-  }, [reload]);
+  }, [reload, userId]);
 
   if (loading) {
     return <div role="status" aria-live="polite" className="rounded-xl border bg-card p-8 text-sm text-muted-foreground">Loading your agency workspace…</div>;
