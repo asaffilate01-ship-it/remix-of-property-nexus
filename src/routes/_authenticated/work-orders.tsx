@@ -20,7 +20,7 @@ export const Route = createFileRoute("/_authenticated/work-orders")({
   component: WorkOrdersPage,
 });
 
-type Property = { id: string; address: string | null; city: string | null };
+type Property = { id: string; agency_id: string | null; address: string | null; city: string | null };
 type WorkOrderStatus = Database["public"]["Tables"]["work_orders"]["Row"]["status"];
 type WorkOrder = {
   id: string; title: string; description: string | null; status: WorkOrderStatus; priority: string;
@@ -28,9 +28,11 @@ type WorkOrder = {
   estimated_cost: number | null; actual_cost: number | null; completed_at: string | null;
 };
 
-const empty = { title: "", description: "", status: "open", priority: "medium", category: "", property_id: "", scheduled_for: "", estimated_cost: 0 };
+const empty = { title: "", description: "", status: "open" as WorkOrderStatus, priority: "medium" as Database["public"]["Enums"]["work_order_priority"], category: "", property_id: "", scheduled_for: "", estimated_cost: 0 };
 
 function WorkOrdersPage() {
+  const { role, user } = Route.useRouteContext();
+  const canCreate = role === "admin" || role === "agent" || role === "landlord";
   const [rows, setRows] = useState<WorkOrder[]>([]);
   const [properties, setProperties] = useState<Property[]>([]);
   const [loading, setLoading] = useState(true);
@@ -50,7 +52,7 @@ function WorkOrdersPage() {
     try {
       const [w, p] = await Promise.all([
         collectPages((from, to) => supabase.from("work_orders").select("*").order("created_at", { ascending: false }).order("id").range(from, to)),
-        collectPages((from, to) => supabase.from("properties").select("id, address, city").order("id").range(from, to)),
+        collectPages((from, to) => supabase.from("properties").select("id, agency_id, address, city").order("id").range(from, to)),
       ]);
       if (version !== loadVersion.current) return;
       setRows(w as WorkOrder[]);
@@ -70,7 +72,7 @@ function WorkOrdersPage() {
   const filtered = useMemo(() => statusFilter === "all" ? rows : rows.filter((r) => r.status === statusFilter), [rows, statusFilter]);
 
   const save = async () => {
-    if (writeLock.current || loading || loadError) return;
+    if (writeLock.current || loading || loadError || !canCreate) return;
     if (!form.title.trim() || form.title.trim().length > 200) return toast.error("Enter a title of 1–200 characters.");
     if (!Number.isFinite(form.estimated_cost) || form.estimated_cost < 0 || form.estimated_cost > 100_000_000) return toast.error("Enter a valid non-negative estimated cost.");
     const schedule = form.scheduled_for ? new Date(form.scheduled_for) : null;
@@ -79,8 +81,28 @@ function WorkOrdersPage() {
     setSaving(true);
     try {
       const { data: u, error: authError } = await supabase.auth.getUser();
-      if (authError || !u.user) throw new Error("Session unavailable");
-      const payload = {
+      if (authError || u.user?.id !== user.id) throw new Error("Session unavailable");
+      const property = form.property_id ? propById.get(form.property_id) : null;
+      if (form.property_id && !property?.agency_id) {
+        toast.error("Choose a property linked to an agency.");
+        return;
+      }
+      let agencyId = property?.agency_id ?? null;
+      if (!agencyId) {
+        const [owned, memberships] = await Promise.all([
+          supabase.from("agencies").select("id").eq("owner_id", user.id).limit(2),
+          supabase.from("agency_members").select("agency_id").eq("user_id", user.id).limit(2),
+        ]);
+        if (owned.error || memberships.error) throw new Error("Agency lookup failed");
+        const ids = [...new Set([...(owned.data ?? []).map(row => row.id), ...(memberships.data ?? []).map(row => row.agency_id)])];
+        if (ids.length !== 1) {
+          toast.error("Choose a property to identify the correct agency.");
+          return;
+        }
+        agencyId = ids[0];
+      }
+      const payload: Database["public"]["Tables"]["work_orders"]["Insert"] = {
+        agency_id: agencyId,
         title: form.title.trim(),
         description: form.description.trim() || null,
         status: form.status, priority: form.priority,
@@ -88,9 +110,9 @@ function WorkOrdersPage() {
         property_id: form.property_id || null,
         scheduled_for: schedule?.toISOString() ?? null,
         estimated_cost: form.estimated_cost || null,
-        reported_by: u.user.id,
+        reported_by: user.id,
       };
-      const { error } = await supabase.from("work_orders").insert(payload as any);
+      const { error } = await supabase.from("work_orders").insert(payload);
       if (error) throw error;
       toast.success("Work order created");
       setOpen(false); setForm(empty);
@@ -138,7 +160,7 @@ function WorkOrdersPage() {
   return (
     <div className="space-y-6">
       <PageHeader title="Work orders" description="Repair and maintenance jobs across your portfolio." actions={
-        <Button disabled={loading || loadError || saving || updating} className="min-h-11" onClick={() => { setForm(empty); setOpen(true); }}><Plus className="mr-2 h-4 w-4" /> New work order</Button>
+        canCreate ? <Button disabled={loading || loadError || saving || updating} className="min-h-11" onClick={() => { setForm(empty); setOpen(true); }}><Plus className="mr-2 h-4 w-4" /> New work order</Button> : role === "tenant" ? <Button asChild className="min-h-11"><Link to="/portal/tenant">Report a repair</Link></Button> : null
       } />
 
       <div className="flex flex-wrap gap-2">
@@ -195,7 +217,7 @@ function WorkOrdersPage() {
             <div className="sm:col-span-2"><Label>Title *</Label><Input maxLength={200} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} /></div>
             <div><Label>Category</Label><Input placeholder="plumbing, electrical…" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} /></div>
             <div><Label>Priority</Label>
-              <Select value={form.priority} onValueChange={(val) => setForm({ ...form, priority: val })}>
+              <Select value={form.priority} onValueChange={(val) => setForm({ ...form, priority: val as Database["public"]["Enums"]["work_order_priority"] })}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>{["low","medium","high","emergency"].map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
               </Select>
