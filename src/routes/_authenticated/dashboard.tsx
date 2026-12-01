@@ -30,7 +30,7 @@ function Dashboard() {
 
   switch (role) {
     case "admin": return <AdminDashboard name={name} />;
-    case "agent": return <AgentDashboard name={name} />;
+    case "agent": return userId ? <AgentDashboard key={userId} name={name} userId={userId} /> : <div role="alert">Agency session unavailable.</div>;
     case "tenant": return <TenantDashboard name={name} userId={userId} />;
     case "contractor": return <ContractorDashboard key={userId} name={name} />;
     case "conveyancer": return <ConveyancerDashboard key={userId} name={name} />;
