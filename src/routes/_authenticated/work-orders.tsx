@@ -34,6 +34,11 @@ type WorkOrder = {
 const empty = { title: "", description: "", status: "open" as WorkOrderStatus, priority: "medium" as Database["public"]["Enums"]["work_order_priority"], category: "", property_id: "", scheduled_for: "", estimated_cost: 0 };
 
 function WorkOrdersPage() {
+  const { user } = Route.useRouteContext();
+  return <WorkOrdersWorkspace key={user.id} />;
+}
+
+function WorkOrdersWorkspace() {
   const { role, user } = Route.useRouteContext();
   const canCreate = canManageWorkOrders(role);
   const updateState = useServerFn(updateWorkOrderState);
@@ -54,6 +59,8 @@ function WorkOrdersPage() {
     setLoading(true);
     setLoadError(false);
     try {
+      const { data: auth, error: authError } = await supabase.auth.getUser();
+      if (authError || auth.user?.id !== user.id) throw new Error("Session unavailable");
       const [w, p] = await Promise.all([
         collectPages((from, to) => supabase.from("work_orders").select("*").order("created_at", { ascending: false }).order("id").range(from, to)),
         collectPages((from, to) => supabase.from("properties").select("id, agency_id, address, city").order("id").range(from, to)),
@@ -78,7 +85,7 @@ function WorkOrdersPage() {
   const save = async () => {
     if (writeLock.current || loading || loadError || !canCreate) return;
     if (!form.title.trim() || form.title.trim().length > 200) return toast.error("Enter a title of 1–200 characters.");
-    if (!Number.isFinite(form.estimated_cost) || form.estimated_cost < 0 || form.estimated_cost > 100_000_000) return toast.error("Enter a valid non-negative estimated cost.");
+    if (!Number.isFinite(form.estimated_cost) || form.estimated_cost < 0 || form.estimated_cost > 99_999_999.99) return toast.error("Enter a valid non-negative estimated cost.");
     const schedule = form.scheduled_for ? new Date(form.scheduled_for) : null;
     if (schedule && !Number.isFinite(schedule.getTime())) return toast.error("Enter a valid scheduled date.");
     writeLock.current = true;
