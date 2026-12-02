@@ -272,6 +272,7 @@ const AGENT: NavigationSection[] = [
   {
     label: "Workspace",
     items: [
+      { to: "/inbox", label: "Messages", icon: Inbox },
       { to: "/contacts", label: "Contacts", icon: Contact },
       { to: "/branches", label: "Branches", icon: Building2 },
       { to: "/agency", label: "Agency profile", icon: Users },
