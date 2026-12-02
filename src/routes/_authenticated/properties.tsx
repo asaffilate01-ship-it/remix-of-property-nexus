@@ -312,11 +312,13 @@ function PropertiesPage() {
     setLoadError(false);
     try {
       if (search.record === "") { setRows([]); return; }
-      const query = () => {
-        const request = supabase.from("properties").select("*");
-        return search.record ? request.eq("id", search.record) : request;
-      };
-      const data = await collectPages((from, to) => query().order("created_at", { ascending: false }).order("id").range(from, to));
+      if (search.record) {
+        const result = await supabase.from("properties").select("*").eq("id", search.record).maybeSingle();
+        if (result.error) throw result.error;
+        setRows(result.data ? [result.data as Property] : []);
+        return;
+      }
+      const data = await collectPages((from, to) => supabase.from("properties").select("*").order("created_at", { ascending: false }).order("id").range(from, to));
       setRows(data as Property[]);
     } catch {
       setRows([]);
@@ -526,7 +528,7 @@ function PropertiesPage() {
       />
 
       {search.record !== undefined && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4"><p className="text-sm">{search.record ? "Showing selected property" : "Invalid property link"}</p><Button variant="outline" onClick={() => void navigate({ to: "/properties", search: {} })}>Show all properties</Button></div>}
-      <div className="flex flex-wrap gap-2 items-center">
+      {search.record === undefined && (<div className="flex flex-wrap gap-2 items-center">
         <div className="flex-1 min-w-[220px]">
           <PostcodeAutocomplete value={q} onChange={setQ} postcodes={allPostcodes} />
         </div>
@@ -580,7 +582,7 @@ function PropertiesPage() {
         <div className="text-xs text-muted-foreground ml-auto">
           {!loading && !loadError ? `${filtered.length} of ${rows.length}` : "—"}
         </div>
-      </div>
+      </div>)}
 
       {loading ? (
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
