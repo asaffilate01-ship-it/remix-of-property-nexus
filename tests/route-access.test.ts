@@ -109,3 +109,14 @@ describe("authenticated route access", () => {
     }
   });
 });
+
+test("communications and compliance are reachable from authorised role menus", () => {
+  for (const role of ["agent", "admin", "contractor", "buyer"] as const) {
+    assert.ok(commandNavigationForRole(role).some(item => item.to === "/inbox"));
+    assert.ok(roleCanAccessPath(role, "/inbox"));
+  }
+  assert.ok(commandNavigationForRole("agent").some(item => item.to === "/compliance"));
+  assert.ok(commandNavigationForRole("agent").some(item => item.to === "/alerts"));
+  assert.ok(commandNavigationForRole("buyer").some(item => item.to === "/documents"));
+  assert.equal(roleCanAccessPath("contractor", "/compliance"), false);
+});
