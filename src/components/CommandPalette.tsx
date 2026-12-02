@@ -28,7 +28,7 @@ type Hit = {
   description?: string;
   to: string;
   params?: Record<string, string>;
-  search?: Record<string, boolean>;
+  search?: Record<string, boolean | string>;
   icon: LucideIcon;
 };
 
@@ -103,6 +103,7 @@ export function CommandPalette() {
                 label: row.title ?? row.address ?? "Property",
                 description: row.city ?? "Property",
                 to: "/properties",
+                search: { record: row.id },
                 icon: Building2,
               }));
             }),
@@ -113,7 +114,8 @@ export function CommandPalette() {
         searches.push(
           supabase
             .from("contacts")
-            .select("id,full_name")
+             .select("id,full_name")
+            .eq("is_active", true)
             .ilike("full_name", pattern)
             .limit(4)
             .then(({ data, error }): Hit[] => {
@@ -123,6 +125,7 @@ export function CommandPalette() {
                 label: row.full_name ?? "Contact",
                 description: "Contact",
                 to: "/contacts",
+                search: { record: row.id },
                 icon: Users,
               }));
             }),

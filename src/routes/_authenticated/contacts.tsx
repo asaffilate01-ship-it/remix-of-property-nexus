@@ -1,5 +1,7 @@
 import { createFileRoute, useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
+import { validateRecordNavigation } from "@/lib/record-navigation";
+import { collectPages } from "@/lib/portfolio-summary";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -17,10 +19,9 @@ import { linkContactToUser } from "@/lib/contacts.functions";
 
 
 export const Route = createFileRoute("/_authenticated/contacts")({
-  validateSearch: (search: Record<string, unknown>): { create?: boolean } =>
-    search.create === true || search.create === "true" ? { create: true } : {},
+  validateSearch: validateRecordNavigation,
   head: () => ({ meta: [{ title: "Contacts — Gabley" }] }),
-  component: ContactsPage,
+  component: ContactNavigationPage,
 });
 
 type Contact = {
@@ -33,11 +34,18 @@ const TYPES = ["plumber","electrician","gas_engineer","builder","roofer","painte
 type CType = typeof TYPES[number];
 const empty = { id: "", contact_type: "plumber" as CType, full_name: "", company_name: "", email: "", phone: "", address: "", postcode: "", notes: "", rating: 0, hourly_rate: 0, is_preferred: false };
 
+function ContactNavigationPage() {
+  const { user } = Route.useRouteContext();
+  const search = Route.useSearch();
+  return <ContactsPage key={JSON.stringify([user.id, search.record ?? null])} />;
+}
+
 function ContactsPage() {
   const navigate = useNavigate();
   const search = useSearch({ from: "/_authenticated/contacts" });
   const [rows, setRows] = useState<Contact[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [q, setQ] = useState("");
   const [type, setType] = useState("all");
   const [open, setOpen] = useState(false);
@@ -81,9 +89,21 @@ function ContactsPage() {
 
   const load = async () => {
     setLoading(true);
-    const { data, error } = await supabase.from("contacts").select("*").eq("is_active", true).order("full_name");
-    if (error) toast.error(error.message);
-    setRows((data as any) ?? []); setLoading(false);
+    setLoadError(false);
+    try {
+      if (search.record === "") { setRows([]); return; }
+      if (search.record) {
+        const result = await supabase.from("contacts").select("*").eq("is_active", true).eq("id", search.record).maybeSingle();
+        if (result.error) throw result.error;
+        setRows(result.data ? [result.data as Contact] : []);
+        return;
+      }
+      const data = await collectPages((from, to) => supabase.from("contacts").select("*").eq("is_active", true).order("full_name").order("id").range(from, to));
+      setRows(data as Contact[]);
+    } catch {
+      setRows([]);
+      setLoadError(true);
+    } finally { setLoading(false); }
   };
   useEffect(() => { void load(); }, []);
 
@@ -137,7 +157,8 @@ function ContactsPage() {
         <Button onClick={() => { setForm(empty); setOpen(true); }}><Plus className="mr-2 h-4 w-4" /> Add contact</Button>
       } />
 
-      <div className="flex flex-wrap items-center gap-2">
+      {search.record !== undefined && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4"><p className="text-sm">{search.record ? "Showing selected contact" : "Invalid contact link"}</p><Button variant="outline" onClick={() => void navigate({ to: "/contacts", search: {} })}>Show all contacts</Button></div>}
+      {search.record === undefined && (<div className="flex flex-wrap items-center gap-2">
         <Input placeholder="Search…" value={q} onChange={(e) => setQ(e.target.value)} className="max-w-xs" />
         <Select value={type} onValueChange={setType}>
           <SelectTrigger className="w-44"><SelectValue /></SelectTrigger>
@@ -146,13 +167,15 @@ function ContactsPage() {
             {TYPES.map((t) => <SelectItem key={t} value={t}>{t}</SelectItem>)}
           </SelectContent>
         </Select>
-        <div className="text-xs text-muted-foreground ml-auto">{filtered.length} of {rows.length}</div>
-      </div>
+        <div className="text-xs text-muted-foreground ml-auto">{!loading && !loadError ? `${filtered.length} of ${rows.length}` : "—"}</div>
+      </div>)}
 
       {loading ? (
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">{Array.from({ length: 6 }).map((_, i) => <Card key={i} className="animate-pulse"><CardContent className="p-5 h-32" /></Card>)}</div>
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">{Array.from({ length: 6 }).map((_, i) => <Card key={i} className="motion-safe:animate-pulse"><CardContent className="p-5 h-32" /></Card>)}</div>
+      ) : loadError ? (
+        <Card role="alert"><CardContent className="space-y-3 p-6"><p>Unable to verify contacts.</p><Button onClick={() => void load()}>Try again</Button></CardContent></Card>
       ) : filtered.length === 0 ? (
-        <Card className="border-dashed border-2 bg-transparent"><CardContent className="p-12 text-center text-muted-foreground"><ContactIcon className="mx-auto h-10 w-10 mb-3 opacity-40" /><div>{rows.length === 0 ? "No contacts yet." : "No matches."}</div></CardContent></Card>
+        <Card className="border-dashed border-2 bg-transparent"><CardContent className="p-12 text-center text-muted-foreground"><ContactIcon className="mx-auto h-10 w-10 mb-3 opacity-40" /><div>{search.record !== undefined ? "This contact is unavailable or not authorised." : rows.length === 0 ? "No contacts yet." : "No matches."}</div></CardContent></Card>
       ) : (
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {filtered.map((c) => (
