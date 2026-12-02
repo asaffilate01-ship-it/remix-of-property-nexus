@@ -37,7 +37,8 @@ function safeSearchTerm(value: string): string {
     .trim()
     .replace(/[^\p{L}\p{N}\p{M}\s\x27’\-]/gu, " ")
     .replace(/\s+/g, " ")
-    .slice(0, 80);
+    .slice(0, 80)
+    .trim();
 }
 
 export function CommandPalette() {
@@ -57,9 +58,7 @@ export function CommandPalette() {
   const actions = useMemo(() => commandActionsForRole(role), [role]);
   const resources = useMemo(() => new Set(searchResourcesForRole(role)), [role]);
   const authorisedPaths = useMemo(() => new Set(navigation.map((item) => item.to)), [navigation]);
-  const authorisedRecent = recent.filter((item) =>
-    [...authorisedPaths].some((path) => item.to === path),
-  );
+  const authorisedRecent = recent.filter(item => authorisedPaths.has(item.to));
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -135,6 +134,8 @@ export function CommandPalette() {
           supabase
             .from("listings")
             .select("id,slug,title,city")
+            .eq("marketplace_publish", true)
+            .in("status", ["published", "under_offer", "let_agreed"])
             .ilike("title", pattern)
             .limit(4)
             .then(({ data, error }): Hit[] => {
@@ -230,7 +231,10 @@ export function CommandPalette() {
     } as never);
   };
 
-  const emptyMessage = roleLoading
+  const pending = open && query.trim().length >= 2 && results.scope !== scope && resources.size > 0 && !searchError;
+  const emptyMessage = pending
+    ? "Searching authorised records…"
+    : roleLoading
     ? "Loading your authorised actions…"
     : searchError
       ? "Search is temporarily unavailable. Navigation still works below."
@@ -239,14 +243,14 @@ export function CommandPalette() {
         : "No authorised results found.";
 
   return (
-    <CommandDialog open={open} onOpenChange={setOpen}>
+    <CommandDialog open={open} onOpenChange={value => { searchSequence.current++; setOpen(value); if (!value) { setQuery(""); setResults({ scope: "", hits: [] }); } }}>
       <CommandInput
         placeholder="Search your workspace…"
         value={query}
         onValueChange={value => { searchSequence.current++; setQuery(value); }}
         aria-label="Search authorised workspace records and navigation"
       />
-      <CommandList className="max-h-[min(65dvh,32rem)]">
+      <CommandList className="max-h-[min(65dvh,32rem)]" aria-busy={pending}>
         <CommandEmpty>
           <span className="inline-flex items-center gap-2">
             {searchError && <SearchX className="h-4 w-4" aria-hidden="true" />}
