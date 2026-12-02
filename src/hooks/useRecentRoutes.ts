@@ -1,54 +1,39 @@
 import { useEffect, useState, useCallback } from "react";
 
 export type RecentRoute = { to: string; label: string; at: number };
-
-const KEY = "gabley:recent-routes";
+const EVENT = "gabley:recent-routes:change";
+const EXCLUDE = new Set(["/auth", "/dashboard", "/", "/marketplace"]);
 const MAX = 6;
-
-function read(): RecentRoute[] {
-  if (typeof window === "undefined") return [];
-  try {
-    const raw = window.localStorage.getItem(KEY);
-    if (!raw) return [];
-    const arr = JSON.parse(raw) as RecentRoute[];
-    return Array.isArray(arr) ? arr : [];
-  } catch {
-    return [];
-  }
+// Session memory only; never persist private record URLs on shared devices.
+let owner: string | null = null;
+let routes: RecentRoute[] = [];
+function read(userId: string | null): RecentRoute[] {
+  return userId && owner === userId ? routes : [];
 }
-
-function write(items: RecentRoute[]) {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(KEY, JSON.stringify(items));
-    window.dispatchEvent(new Event("gabley:recent-routes:change"));
-  } catch {
-    /* quota — ignore */
-  }
+function publish(userId: string | null, items: RecentRoute[]) {
+  owner = userId;
+  routes = items;
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(EVENT));
 }
-
-const EXCLUDE = ["/auth", "/dashboard", "/", "/marketplace"];
-
-export function trackRoute(to: string, label: string) {
-  if (!to || EXCLUDE.includes(to)) return;
-  const items = read().filter((i) => i.to !== to);
-  items.unshift({ to, label, at: Date.now() });
-  write(items.slice(0, MAX));
+export function clearRecentRoutes() {
+  publish(null, []);
+  try { if (typeof window !== "undefined") window.localStorage.removeItem("gabley:recent-routes"); } catch { /* unavailable storage */ }
 }
-
-export function useRecentRoutes() {
-  const [items, setItems] = useState<RecentRoute[]>(() => read());
-
+export function trackRoute(to: string, label: string, userId: string | null) {
+  if (!userId || !to || EXCLUDE.has(to)) return;
+  const items = read(userId).filter(i => i.to !== to);
+  publish(userId, [{ to, label, at: Date.now() }, ...items].slice(0, MAX));
+}
+export function useRecentRoutes(userId: string | null) {
+  const [version, setVersion] = useState(0);
   useEffect(() => {
-    const onChange = () => setItems(read());
-    window.addEventListener("gabley:recent-routes:change", onChange);
-    window.addEventListener("storage", onChange);
-    return () => {
-      window.removeEventListener("gabley:recent-routes:change", onChange);
-      window.removeEventListener("storage", onChange);
-    };
-  }, []);
-
-  const clear = useCallback(() => write([]), []);
-  return { items, clear };
+    try { window.localStorage.removeItem("gabley:recent-routes"); } catch { /* unavailable storage */ }
+    const onChange = () => setVersion(value => value + 1);
+    window.addEventListener(EVENT, onChange);
+    onChange();
+    return () => window.removeEventListener(EVENT, onChange);
+  }, [userId]);
+  void version;
+  const clear = useCallback(() => publish(userId, []), [userId]);
+  return { items: read(userId), clear };
 }
