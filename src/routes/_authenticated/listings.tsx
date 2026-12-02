@@ -87,6 +87,8 @@ type Listing = {
   property_id: string | null;
   view_count: number;
   updated_at: string;
+  latitude: number | null;
+  longitude: number | null;
   rooms?: unknown;
   compliance?: unknown;
 };
@@ -218,15 +220,27 @@ function ListingsPage({ userId }: { userId: string }) {
       ))).flat();
       const managed = [...new Map([...owned, ...memberAgencies].map(row => [row.id, row])).values()];
       const managedIds = new Set(managed.map(row => row.id));
-      const [listingData, propData] = await Promise.all([
-        collectPages((from, to) => supabase.from("listings").select("*").order("created_at", { ascending: false }).order("id").range(from, to)),
-        collectPages((from, to) => supabase.from("properties").select("id,owner_id,agency_id,title,address,city,postcode,property_type,bedrooms,bathrooms,is_hmo,listing_purpose,description,epc_rating,tenure,furnished,council_tax_band,floor_area_sqft,bills_included,available_from,cover_image,photos,features,compliance,price,price_qualifier,nightly_rate,latitude,longitude").order("created_at", { ascending: false }).order("id").range(from, to)),
+      const managedArray = [...managedIds];
+      const scopes: Array<string[] | null> = [null, ...Array.from({ length: Math.ceil(managedArray.length / 50) }, (_, i) => managedArray.slice(i * 50, (i + 1) * 50))];
+      const [listingGroups, propertyGroups] = await Promise.all([
+        Promise.all(scopes.map(scope => collectPages((from, to) => {
+          const q = supabase.from("listings").select("*");
+          return (scope ? q.in("agency_id", scope) : q.eq("owner_id", userId))
+            .order("created_at", { ascending: false }).order("id").range(from, to);
+        }))),
+        Promise.all(scopes.map(scope => collectPages((from, to) => {
+          const q = supabase.from("properties").select("id,owner_id,agency_id,title,address,city,postcode,property_type,bedrooms,bathrooms,is_hmo,listing_purpose,description,epc_rating,tenure,furnished,council_tax_band,floor_area_sqft,bills_included,available_from,cover_image,photos,features,compliance,price,price_qualifier,nightly_rate,latitude,longitude,created_at");
+          return (scope ? q.in("agency_id", scope) : q.eq("owner_id", userId))
+            .order("created_at", { ascending: false }).order("id").range(from, to);
+        }))),
       ]);
       if (version !== loadVersion.current) return;
-      const visible = listingData.filter(l => l.owner_id === userId || (!!l.agency_id && managedIds.has(l.agency_id)));
+      const uniqueRecent = <T extends { id: string; created_at: string },>(groups: T[][]) =>
+        [...new Map(groups.flat().map(row => [row.id, row])).values()]
+          .sort((a, b) => b.created_at.localeCompare(a.created_at) || a.id.localeCompare(b.id));
       setAgencies(managed);
-      setRows(visible as Listing[]);
-      setProperties(propData.filter(p => p.owner_id === userId || (!!p.agency_id && managedIds.has(p.agency_id))) as PropertyOption[]);
+      setRows(uniqueRecent(listingGroups) as Listing[]);
+      setProperties(uniqueRecent(propertyGroups) as PropertyOption[]);
     } catch {
       if (version !== loadVersion.current) return;
       setRows([]);
@@ -289,7 +303,8 @@ function ListingsPage({ userId }: { userId: string }) {
     if (!f.property_id) return toast.error("Select a property");
     const prop = properties.find(p => p.id === f.property_id);
     if (!prop) return toast.error("Property unavailable");
-    if (rows.some(row => row.property_id === prop.id && row.id !== f.id)) return toast.error("A listing already exists for this property.");
+    const existing = rows.find(row => row.id === f.id);
+    if ((!existing || existing.property_id !== prop.id) && rows.some(row => row.property_id === prop.id && row.id !== f.id)) return toast.error("A listing already exists for this property.");
     const agencyId = f.agency_id || prop.agency_id || null;
     if ((agencyId && !agencies.some(a => a.id === agencyId)) || (prop.agency_id && agencyId !== prop.agency_id)) return toast.error("Select the property's authorised agency.");
     writeLock.current = true;
@@ -300,7 +315,8 @@ function ListingsPage({ userId }: { userId: string }) {
       const purpose: "sale" | "rent" = prop.listing_purpose === "sale" ? "sale" : "rent";
       const listing_type: "sale" | "rent" | "room" = prop.is_hmo ? "room" : purpose;
       const defaultPrice = prop.listing_purpose === "short_let" ? prop.nightly_rate : prop.price;
-      const qualifier = f.price_qualifier === "none" ? (prop.price_qualifier === "none" ? null : prop.price_qualifier ?? null) : f.price_qualifier;
+      const qualifier = f.price_qualifier === "none" ? null : f.price_qualifier;
+      if (qualifier && !["asking", "offers_over", "offers_in_region", "guide_price", "poa", "fixed"].includes(qualifier)) throw new Error("Select a valid price qualifier.");
       const finalPrice = listingPrice(f.price, defaultPrice, qualifier);
       const status = listingStatusAfterEdit(f.original_status, f.publish);
       const title = (f.title_override || prop.title || "").trim();
@@ -336,9 +352,32 @@ function ListingsPage({ userId }: { userId: string }) {
       marketplace_publish: f.marketplace_publish,
       website_publish: f.website_publish,
       agency_id: agencyId,
-      latitude: prop.latitude,
-      longitude: prop.longitude,
+      latitude: null,
+      longitude: null,
     };
+      const validPoint = (lat: unknown, lng: unknown): boolean =>
+        typeof lat === "number" && typeof lng === "number" && Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+      const postcode = (prop.postcode ?? "").trim().toUpperCase().replace(/\s/g, "");
+      if (validPoint(prop.latitude, prop.longitude)) {
+        payload.latitude = prop.latitude;
+        payload.longitude = prop.longitude;
+      } else if (existing && postcode && postcode === (existing.postcode ?? "").toUpperCase().replace(/\s/g, "") && validPoint(existing.latitude, existing.longitude)) {
+        payload.latitude = existing.latitude;
+        payload.longitude = existing.longitude;
+      } else if (postcode && status === "published") {
+        // Retain the existing postcode geocoding feature, but only on publication
+        // when a recorded point is unavailable. Failure must not block saving.
+        try {
+          const response = await fetch(`https://api.postcodes.io/postcodes/${encodeURIComponent(postcode)}`, { signal: AbortSignal.timeout(3500) });
+          if (response.ok) {
+            const result = (await response.json())?.result;
+            if (validPoint(result?.latitude, result?.longitude)) {
+              payload.latitude = result.latitude;
+              payload.longitude = result.longitude;
+            }
+          }
+        } catch { /* geocoding unavailable */ }
+      }
       if (f.id && !f.version) throw new Error("Listing version unavailable. Reopen the listing.");
       const result = f.id
         ? await supabase.from("listings").update(payload).eq("id", f.id).eq("updated_at", f.version!).select("id").maybeSingle()
@@ -363,6 +402,8 @@ function ListingsPage({ userId }: { userId: string }) {
     writeLock.current = true;
     setUpdating(true);
     try {
+      const { data: auth, error: authError } = await supabase.auth.getUser();
+      if (authError || auth.user?.id !== userId) throw new Error("Account unavailable");
       const result = patch
         ? await supabase.from("listings").update(patch).eq("id", l.id).eq("updated_at", l.updated_at).select("id").maybeSingle()
         : await supabase.from("listings").delete().eq("id", l.id).eq("updated_at", l.updated_at).select("id").maybeSingle();
@@ -380,6 +421,7 @@ function ListingsPage({ userId }: { userId: string }) {
   const togglePublish = async (l: Listing) => {
     if (!canToggleListingPublication(l.status)) return;
     const next = l.status === "published" ? "draft" : "published";
+    if (next === "published" && !l.property_id) return toast.error("Link a property before publishing.");
     const validation = listingPublicationError({ status: next, title: l.title, price: l.price, qualifier: l.price_qualifier, marketplace: l.marketplace_publish, website: l.website_publish });
     if (validation) return toast.error(validation);
     await mutateListing(l, { status: next }, next === "published" ? "Published" : "Unpublished");
@@ -626,6 +668,8 @@ function ListingForm({
               property_id: v,
               price: p?.listing_purpose === "short_let" ? (p.nightly_rate?.toString() ?? "") : (p?.price?.toString() ?? ""),
               price_qualifier: p?.price_qualifier ?? "none",
+              title_override: "",
+              description_override: "",
               agency_id: p?.agency_id ?? "",
             }));
           }}
@@ -719,6 +763,8 @@ function ListingForm({
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="none">No qualifier</SelectItem>
+              <SelectItem value="asking">Asking price</SelectItem>
+              <SelectItem value="fixed">Fixed price</SelectItem>
               <SelectItem value="guide_price">Guide price</SelectItem>
               <SelectItem value="offers_over">Offers over</SelectItem>
               <SelectItem value="offers_in_region">Offers in region of</SelectItem>
