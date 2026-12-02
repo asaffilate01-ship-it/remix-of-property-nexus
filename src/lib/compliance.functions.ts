@@ -81,6 +81,8 @@ export const saveComplianceRecord = createServerFn({ method: "POST" })
       if (current.error || !current.data || current.data[scopeColumn] !== data.scope_id) throw new Error("Certificate is unavailable in the selected scope.");
       // Do not move records or erase existing agency linkage on an edit.
       const {property_id: _property, agency_id: _agency, tenancy_id: _tenancy, ...patch} = row;
+      if (data.document_url === undefined) delete (patch as Partial<typeof patch>).document_url;
+      if (data.notes === undefined) delete (patch as Partial<typeof patch>).notes;
       const result = await supabase.from("compliance_records").update(patch).eq("id",data.id).eq("updated_at",current.data.updated_at).select("id").maybeSingle();
       if (result.error || !result.data) throw new Error("Certificate changed or could not be saved.");
     } else {
