@@ -92,11 +92,13 @@ function ContactsPage() {
     setLoadError(false);
     try {
       if (search.record === "") { setRows([]); return; }
-      const query = () => {
-        const request = supabase.from("contacts").select("*").eq("is_active", true);
-        return search.record ? request.eq("id", search.record) : request;
-      };
-      const data = await collectPages((from, to) => query().order("full_name").order("id").range(from, to));
+      if (search.record) {
+        const result = await supabase.from("contacts").select("*").eq("is_active", true).eq("id", search.record).maybeSingle();
+        if (result.error) throw result.error;
+        setRows(result.data ? [result.data as Contact] : []);
+        return;
+      }
+      const data = await collectPages((from, to) => supabase.from("contacts").select("*").eq("is_active", true).order("full_name").order("id").range(from, to));
       setRows(data as Contact[]);
     } catch {
       setRows([]);
@@ -156,7 +158,7 @@ function ContactsPage() {
       } />
 
       {search.record !== undefined && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4"><p className="text-sm">{search.record ? "Showing selected contact" : "Invalid contact link"}</p><Button variant="outline" onClick={() => void navigate({ to: "/contacts", search: {} })}>Show all contacts</Button></div>}
-      <div className="flex flex-wrap items-center gap-2">
+      {search.record === undefined && (<div className="flex flex-wrap items-center gap-2">
         <Input placeholder="Search…" value={q} onChange={(e) => setQ(e.target.value)} className="max-w-xs" />
         <Select value={type} onValueChange={setType}>
           <SelectTrigger className="w-44"><SelectValue /></SelectTrigger>
@@ -166,7 +168,7 @@ function ContactsPage() {
           </SelectContent>
         </Select>
         <div className="text-xs text-muted-foreground ml-auto">{!loading && !loadError ? `${filtered.length} of ${rows.length}` : "—"}</div>
-      </div>
+      </div>)}
 
       {loading ? (
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">{Array.from({ length: 6 }).map((_, i) => <Card key={i} className="motion-safe:animate-pulse"><CardContent className="p-5 h-32" /></Card>)}</div>
