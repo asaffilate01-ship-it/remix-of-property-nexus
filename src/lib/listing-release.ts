@@ -24,6 +24,12 @@ export function listingPublicationError(input: { status: string; title: string; 
   if (input.status !== "published") return null;
   if (!input.title.trim()) return "A listing title is required.";
   if (!input.marketplace && !input.website) return "Choose a publication channel before publishing.";
-  if (input.qualifier !== "poa" && input.price === null) return "Enter a price or explicitly choose POA.";
+  if (input.qualifier === "poa") {
+    if (input.price !== null) return "Clear the recorded price before publishing as POA.";
+  } else {
+    if (input.price === null) return "Enter a price or explicitly choose POA.";
+    try { listingPrice("", input.price, input.qualifier); }
+    catch { return "Enter a valid positive price before publishing."; }
+  }
   return null;
 }
