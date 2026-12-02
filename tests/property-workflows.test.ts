@@ -189,3 +189,41 @@ test("specialist briefings transmit only approved numeric evidence", () => {
   assert.throws(() => specialistEvidence({...snapshot, arrears_total: NaN}, "finance"), /Invalid briefing metric/);
   assert.throws(() => specialistEvidence({...snapshot, generated_at: "invalid"}, "overview"), /Invalid snapshot timestamp/);
 });
+
+import { canToggleListingPublication, listingStatusAfterEdit, listingPrice, listingPublicationError, isPublicMarketplaceListing } from "../src/lib/listing-release.ts";
+test("listing lifecycle preserves transactional statuses during ordinary edits", () => {
+  for (const status of ["under_offer", "let_agreed", "sold", "withdrawn"]) {
+    assert.equal(listingStatusAfterEdit(status, true), status);
+    assert.equal(listingStatusAfterEdit(status, false), status);
+    assert.equal(canToggleListingPublication(status), false);
+  }
+  assert.equal(listingStatusAfterEdit(undefined, false), "draft");
+  assert.equal(listingStatusAfterEdit("draft", true), "published");
+  assert.equal(listingStatusAfterEdit("published", false), "draft");
+  assert.throws(() => listingStatusAfterEdit("unexpected", true), /Unknown listing status/);
+  assert.equal(isPublicMarketplaceListing("under_offer", true), true);
+  assert.equal(isPublicMarketplaceListing("let_agreed", true), true);
+  assert.equal(isPublicMarketplaceListing("sold", true), false);
+  assert.equal(isPublicMarketplaceListing("published", false), false);
+});
+test("listing prices are valid money or explicitly POA, never malformed or negative", () => {
+  assert.equal(listingPrice("1200.25", 999, null), 1200.25);
+  assert.equal(listingPrice("", 250000, "guide_price"), 250000);
+  assert.equal(listingPrice("", null, null), null);
+  assert.equal(listingPrice("250000", 250000, "poa"), null);
+  for (const value of ["-1", "0", "12.345", "1e4", "NaN", "Infinity", "100000001"]) {
+    assert.throws(() => listingPrice(value, null, null), /price/i);
+  }
+  assert.throws(() => listingPrice("", NaN, null), /price/i);
+  assert.throws(() => listingPrice("", 0, null), /price/i);
+});
+test("publication requires a price or POA and a selected publication channel", () => {
+  const listing = { status: "published", title: "Test listing", price: 1000, qualifier: null, marketplace: true, website: false };
+  assert.equal(listingPublicationError(listing), null);
+  assert.match(listingPublicationError({...listing, marketplace:false}) ?? "", /channel/);
+  assert.match(listingPublicationError({...listing, price:null}) ?? "", /price/i);
+  assert.match(listingPublicationError({...listing, price:-1}) ?? "", /price/i);
+  assert.match(listingPublicationError({...listing, qualifier:"poa"}) ?? "", /Clear/);
+  assert.equal(listingPublicationError({...listing, qualifier:"poa", price:null}), null);
+  assert.equal(listingPublicationError({...listing, status:"draft", price:null}), null);
+});
