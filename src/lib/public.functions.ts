@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { extractListingPhotoPath } from "@/lib/listing-photos";
 import { safeExternalUrl } from "@/lib/url-safety";
+import { literalMarketplaceTerm, hasMarketplaceFeatures } from "@/lib/ai-property-search";
 
 const categorySchema = z.enum(["all", "sale", "rent", "hmo", "commercial"]).optional();
 const sortSchema = z.enum(["newest", "price_asc", "price_desc", "beds_desc", "distance"]).optional();
@@ -126,13 +127,13 @@ async function signListingPhotos(
 
 export const fetchListings = createServerFn({ method: "GET" })
   .validator(z.object({
-    q: z.string().optional(),
+    q: z.string().trim().max(300).optional(),
     category: categorySchema,
-    city: z.string().optional(),
+    city: z.string().trim().max(80).optional(),
     postcode: z.string().max(20).optional(),
     radius_miles: z.number().min(0).max(100).optional(),
     property_type: propertyTypeSchema,
-    features: z.array(z.string()).max(20).optional(),
+    features: z.array(z.string().trim().min(1).max(80)).max(20).optional(),
     epc_min: z.enum(["A", "B", "C", "D", "E"]).optional(),
     tenure: z.enum(["freehold", "leasehold", "share_of_freehold"]).optional(),
     min_price: z.number().optional(),
@@ -179,7 +180,10 @@ export const fetchListings = createServerFn({ method: "GET" })
     if (data?.property_type && data.property_type !== "any") query = query.eq("properties.property_type", data.property_type);
     if (data?.city && !centroid) query = query.ilike("city", `%${data.city}%`);
     if (data?.postcode && !centroid) query = query.ilike("postcode", `${data.postcode.trim()}%`);
-    if (data?.q) query = query.or(`title.ilike.%${data.q}%,description.ilike.%${data.q}%,postcode.ilike.%${data.q}%,address.ilike.%${data.q}%`);
+    if (data?.q) {
+      const term = literalMarketplaceTerm(data.q);
+      query = query.or(`title.ilike.%${term}%,description.ilike.%${term}%,postcode.ilike.%${term}%,address.ilike.%${term}%`);
+    }
     if (data?.min_price) query = query.gte("price", data.min_price);
     if (data?.max_price) query = query.lte("price", data.max_price);
     if (data?.beds) query = query.gte("bedrooms", data.beds);
@@ -206,13 +210,10 @@ export const fetchListings = createServerFn({ method: "GET" })
     if (error) throw new Error(error.message);
     let listings = rows ?? [];
 
-    // Feature filter (jsonb contains any-of) — done in JS to avoid OR-array gymnastics
+    // Match confirmed amenities exactly; "no parking" is not parking.
     if (data?.features && data.features.length > 0) {
-      const wanted = data.features.map((f) => f.toLowerCase());
-      listings = listings.filter((l) => {
-        const feats = Array.isArray(l.features) ? (l.features as unknown[]).map((x) => String(x).toLowerCase()) : [];
-        return wanted.every((w) => feats.some((f) => f.includes(w)));
-      });
+      const required = data.features;
+      listings = listings.filter(l => hasMarketplaceFeatures(l.features, required));
     }
 
     // Map viewport ("search this area") filter

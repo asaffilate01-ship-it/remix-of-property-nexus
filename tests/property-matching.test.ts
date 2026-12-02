@@ -50,3 +50,25 @@ test("room listings match HMO searches",()=>{
  const p:MatchListing={...records[3],purpose:null,listing_type:"room",is_hmo:false};
  assert.equal(matchPublishedProperties({intent:"hmo"},[p]).length,1);
 });
+
+import { parseAiSearchTool, literalMarketplaceTerm, hasMarketplaceFeatures } from "../src/lib/ai-property-search.ts";
+test("AI search only accepts a single expected tool and consistent filters", () => {
+  const call = (value: unknown) => [{ function: { name: "apply_filters", arguments: JSON.stringify(value) } }];
+  const valid = parseAiSearchTool(call({category:"rent",city:"Luton",max_price:1400,beds:2}), "flat in Luton");
+  assert.equal(valid.mode, "ai");
+  assert.equal(valid.filters.max_price, 1400);
+  for (const value of [{min_price:3000,max_price:1500}, {category:"anything"}, {postcode:"invalid postcode"}, {beds:1.5}, {summary:"Found a million properties"}, {city:"Luton", unexpected:true}]) {
+    const result = parseAiSearchTool(call(value), "flat in Luton");
+    assert.equal(result.mode, "keyword");
+    assert.deepEqual(result.filters, {q:"flat in Luton"});
+  }
+  assert.equal(parseAiSearchTool([{function:{name:"other_tool",arguments:"{}"}}], "test").mode, "keyword");
+  assert.equal(parseAiSearchTool([...call({city:"Luton"}), ...call({city:"London"})], "test").mode, "keyword");
+});
+test("literal marketplace search strips query grammar and matches actual amenities", () => {
+  assert.equal(literalMarketplaceTerm("  St. Albans,  AL1 (home) %_ * "), "St Albans AL1 home");
+  assert.equal(literalMarketplaceTerm("King's Road"), "King's Road");
+  assert.throws(() => literalMarketplaceTerm("%_*"), /valid search term/);
+  assert.equal(hasMarketplaceFeatures(["Garden","No parking"], ["Parking"]), false);
+  assert.equal(hasMarketplaceFeatures([" Garden ", "PARKING"], ["garden", "parking"]), true);
+});
