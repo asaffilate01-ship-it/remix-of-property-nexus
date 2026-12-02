@@ -1,3 +1,5 @@
+import { useServerFn } from "@tanstack/react-start";
+import { saveComplianceRecord, deleteComplianceRecord } from "@/lib/compliance.functions";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useState, useRef } from "react";
 import { collectPages } from "@/lib/portfolio-summary";
@@ -78,6 +80,8 @@ function CompliancePage({ canManage }: { canManage: boolean }) {
   const [saving, setSaving] = useState(false);
   const [filter, setFilter] = useState("all");
   const lock = useRef(false);
+  const saveRecord = useServerFn(saveComplianceRecord);
+  const deleteRecord = useServerFn(deleteComplianceRecord);
   const version = useRef(0);
 
   const load = async () => {
@@ -119,13 +123,7 @@ function CompliancePage({ canManage }: { canManage: boolean }) {
     lock.current = true; setSaving(true);
     try {
       validateRecordedDates(form.issued_on,form.expires_on);
-      const payload = {
-        type: form.type as never, property_id: form.property_id,
-        issued_on: form.issued_on || null, expires_on: form.expires_on || null,
-        status: recordedExpiryStatus(form.expires_on), reference: form.reference.trim() || null, notes: form.notes.trim() || null,
-      };
-      const { data, error: writeError } = await supabase.from("compliance_records").insert(payload).select("id").maybeSingle();
-      if (writeError || !data) throw new Error("Certificate could not be saved.");
+      await saveRecord({data:{type:form.type,scope_kind:"property",scope_id:form.property_id,issued_on:form.issued_on || null,expires_on:form.expires_on || null,reference:form.reference.trim() || null,notes:form.notes.trim() || null}});
       toast.success("Record added"); setOpen(false); setForm(empty); await load();
     } catch (e) { toast.error(e instanceof Error ? e.message : "Unable to save certificate."); }
     finally { lock.current = false; setSaving(false); }
@@ -135,8 +133,7 @@ function CompliancePage({ canManage }: { canManage: boolean }) {
     if (!canManage || lock.current || !confirm("Delete this recorded certificate?")) return;
     lock.current = true; setSaving(true);
     try {
-      const { data, error: writeError } = await supabase.from("compliance_records").delete().eq("id", record.id).select("id").maybeSingle();
-      if (writeError || !data) throw new Error("Certificate could not be deleted.");
+      await deleteRecord({data:{id:record.id}});
       toast.success("Record deleted"); await load();
     } catch { toast.error("Unable to delete the record."); }
     finally { lock.current = false; setSaving(false); }
