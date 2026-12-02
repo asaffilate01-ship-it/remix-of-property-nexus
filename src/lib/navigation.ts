@@ -141,6 +141,7 @@ const FULL: NavigationSection[] = [
   {
     label: "Workspace",
     items: [
+      { to: "/inbox", label: "Messages", icon: Inbox },
       { to: "/contacts", label: "Contacts", icon: Contact },
       { to: "/agency", label: "Agency", icon: Users },
       { to: "/team", label: "Team", icon: Users },
@@ -174,6 +175,7 @@ const CONTRACTOR: NavigationSection[] = [
     items: [
       { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
       { to: "/work-orders", label: "My jobs", icon: Wrench },
+      { to: "/inbox", label: "Messages", icon: Inbox },
       { to: "/evidence", label: "Site photos / video", icon: Camera },
       { to: "/contractor-marketplace", label: "Bid on jobs", icon: Hammer },
       { to: "/settings", label: "Settings", icon: Settings },
@@ -205,6 +207,8 @@ const BUYER: NavigationSection[] = [
       { to: "/saved-searches", label: "Saved searches", icon: Bookmark },
       { to: "/vendor-portal", label: "My sale", icon: Eye },
       { to: "/leads", label: "My enquiries", icon: Heart },
+      { to: "/inbox", label: "Messages", icon: Inbox },
+      { to: "/documents", label: "Documents", icon: FolderLock },
       { to: "/settings", label: "Settings", icon: Settings },
     ],
   },
@@ -255,6 +259,8 @@ const AGENT: NavigationSection[] = [
   {
     label: "Ops",
     items: [
+      { to: "/compliance", label: "Certificates & deadlines", icon: ShieldCheck },
+      { to: "/alerts", label: "Alerts & expiries", icon: Bell },
       { to: "/inspections", label: "Inspections", icon: ClipboardList },
       { to: "/work-orders", label: "Work orders", icon: Wrench },
       { to: "/renewals", label: "Renewals", icon: RefreshCcw },
