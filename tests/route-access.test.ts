@@ -120,3 +120,17 @@ test("communications and compliance are reachable from authorised role menus", (
   assert.ok(commandNavigationForRole("buyer").some(item => item.to === "/documents"));
   assert.equal(roleCanAccessPath("contractor", "/compliance"), false);
 });
+
+import { validateRecordNavigation } from "../src/lib/record-navigation.ts";
+test("exact record navigation validates identifiers without falling back to a full directory", () => {
+  const id = "12345678-1234-1234-1234-123456789abc";
+  assert.deepEqual(validateRecordNavigation({record:id.toUpperCase()}), {record:id});
+  for (const record of ["", "not-a-uuid", "../contacts", "id.eq.123", null, 123, [id]]) {
+    assert.deepEqual(validateRecordNavigation({record, create:true}), {record:""});
+  }
+  assert.deepEqual(validateRecordNavigation({record:id, create:true}), {record:id});
+  assert.deepEqual(validateRecordNavigation({create:"true"}), {create:true});
+  assert.deepEqual(validateRecordNavigation({}), {});
+  assert.equal(roleCanAccessPath("buyer", "/contacts"), false);
+  assert.equal(roleCanAccessPath("tenant", "/properties"), false);
+});
