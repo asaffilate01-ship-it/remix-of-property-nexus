@@ -197,6 +197,7 @@ function ListingsPage({ userId }: { userId: string }) {
   }, [search.new]);
 
   const onListingDialogChange = (nextOpen: boolean) => {
+    if (writeLock.current && !nextOpen) return;
     setOpen(nextOpen);
     if (!nextOpen && search.new) {
       void navigate({ to: "/listings", search: {}, replace: true });
@@ -364,8 +365,8 @@ function ListingsPage({ userId }: { userId: string }) {
       } else if (existing && postcode && postcode === (existing.postcode ?? "").toUpperCase().replace(/\s/g, "") && validPoint(existing.latitude, existing.longitude)) {
         payload.latitude = existing.latitude;
         payload.longitude = existing.longitude;
-      } else if (postcode && status === "published") {
-        // Retain the existing postcode geocoding feature, but only on publication
+      } else if (postcode) {
+        // Retain the existing postcode geocoding feature, but only
         // when a recorded point is unavailable. Failure must not block saving.
         try {
           const response = await fetch(`https://api.postcodes.io/postcodes/${encodeURIComponent(postcode)}`, { signal: AbortSignal.timeout(3500) });
@@ -435,9 +436,8 @@ function ListingsPage({ userId }: { userId: string }) {
 
   const filtered = rows.filter((l) => (filter === "all" ? true : l.status === filter));
   const usedPropertyIds = new Set(rows.map((r) => r.property_id).filter(Boolean) as string[]);
-  const availableProps = properties.filter(
-    (p) => !usedPropertyIds.has(p.id) || p.id === rows.find(row => row.id === form.id)?.property_id,
-  );
+  const currentPropertyId = rows.find(row => row.id === form.id)?.property_id;
+  const availableProps = properties.filter(p => !usedPropertyIds.has(p.id) || p.id === currentPropertyId);
 
   return (
     <div className="space-y-6">
@@ -471,6 +471,7 @@ function ListingsPage({ userId }: { userId: string }) {
         }
       />
 
+      <div className="flex justify-end"><Button variant="outline" className="min-h-11" disabled={loading || saving || updating} onClick={() => void load()}>Refresh listings</Button></div>
       {!loading && !loadError && properties.length === 0 && (
         <Card className="border-dashed border-2 bg-transparent">
           <CardContent className="p-8 text-center text-muted-foreground">
@@ -789,13 +790,14 @@ function ListingForm({
           <Label>Agency</Label>
           <Select
             value={form.agency_id || "none"}
+            disabled={!!selected?.agency_id}
             onValueChange={(v) => u("agency_id", v === "none" ? "" : v)}
           >
             <SelectTrigger className="mt-1.5">
               <SelectValue placeholder="No agency" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="none">No agency</SelectItem>
+              {!selected?.agency_id && <SelectItem value="none">No agency</SelectItem>}
               {agencies.map((a) => (
                 <SelectItem key={a.id} value={a.id}>
                   {a.name}
