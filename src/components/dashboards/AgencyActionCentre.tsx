@@ -6,13 +6,14 @@ import { ArrowRight, RefreshCw, Sparkles, ShieldCheck } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { BRIEFING_FOCUSES, BRIEFING_DEFINITIONS, type BriefingFocus } from "@/lib/specialist-briefing";
 import { agencyActions } from "@/lib/agency-action-centre";
 import { askCopilot, getCopilotSnapshot } from "@/lib/copilot.functions";
 
 export function AgencyActionCentre({ userId }: { userId: string }) {
   const getSnapshot = useServerFn(getCopilotSnapshot);
   const ask = useServerFn(askCopilot);
-  const [briefingAt, setBriefingAt] = useState<string | null>(null);
+  const [focus, setFocus] = useState<BriefingFocus>("overview");
   const query = useQuery({
     queryKey: ["agency-action-centre", userId],
     queryFn: async () => (await getSnapshot({})).snapshot,
@@ -21,11 +22,11 @@ export function AgencyActionCentre({ userId }: { userId: string }) {
     refetchOnWindowFocus: false,
   });
   const briefing = useMutation({
-    mutationFn: async () => ask({ data: { question: "Summarise the highest-priority verified portfolio actions for today. Explain evidence limits. Do not include any client or property identifiers.", history: [] } }),
-    onSuccess: (result) => setBriefingAt(result.snapshot.generated_at),
+    mutationFn: async (selected: BriefingFocus) => ask({ data: { focus: selected, history: [] } }),
   });
   const snapshot = query.data;
-  const actions = snapshot ? agencyActions(snapshot) : [];
+  const definition = BRIEFING_DEFINITIONS[focus];
+  const actions = snapshot ? agencyActions(snapshot).filter(action => focus === "overview" || definition.routes.includes(action.route)) : [];
   return (
     <Card className="overflow-hidden border-border/70 bg-card shadow-card">
       <CardContent className="space-y-5 p-4 sm:p-6">
@@ -37,7 +38,7 @@ export function AgencyActionCentre({ userId }: { userId: string }) {
             <h2 className="mt-2 text-xl font-semibold tracking-tight">Today's priorities</h2>
             <p className="mt-1 max-w-prose text-sm text-muted-foreground">Review recorded repairs, certificates, rent and pipeline activity. Nothing is changed automatically.</p>
           </div>
-          <Button type="button" variant="outline" className="min-h-11 gap-2" disabled={query.isFetching} onClick={() => { briefing.reset(); setBriefingAt(null); void query.refetch(); }}>
+          <Button type="button" variant="outline" className="min-h-11 gap-2" disabled={query.isFetching || briefing.isPending} onClick={() => { briefing.reset(); void query.refetch(); }}>
             <RefreshCw className="h-4 w-4" aria-hidden="true" /> Refresh
           </Button>
         </div>
@@ -48,8 +49,11 @@ export function AgencyActionCentre({ userId }: { userId: string }) {
         ) : (
           <>
             <p className="text-xs text-muted-foreground">Agency: {snapshot.agency_name} · Snapshot {new Date(snapshot.generated_at).toLocaleString("en-GB")}</p>
+            <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap" role="group" aria-label="Specialist focus">
+              {BRIEFING_FOCUSES.map(value => <Button key={value} type="button" variant={value === focus ? "default" : "outline"} aria-pressed={value === focus} disabled={briefing.isPending} className="min-h-11 whitespace-normal text-xs sm:text-sm" onClick={() => { setFocus(value); briefing.reset(); }}>{BRIEFING_DEFINITIONS[value].label}</Button>)}
+            </div>
             {actions.length === 0 ? (
-              <p className="rounded-lg border p-4 text-sm">No priorities were detected in the available records. This does not certify that there are no outstanding obligations.</p>
+              <p className="rounded-lg border p-4 text-sm">No priorities were detected for this focus in the available records. This does not certify that there are no outstanding obligations.</p>
             ) : (
               <div className="grid gap-3 md:grid-cols-2">
                 {actions.map(action => (
@@ -71,14 +75,14 @@ export function AgencyActionCentre({ userId }: { userId: string }) {
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h3 className="font-medium">Optional AI briefing</h3>
-                  <p className="mt-1 text-xs text-muted-foreground">Sends aggregate counts and certificate types/dates to the configured AI provider on request. May incur provider charges.</p>
+                  <p className="mt-1 text-xs text-muted-foreground">Sends only the selected aggregate metrics and snapshot time to the configured AI provider on request. No client names, addresses or certificate text. May incur provider charges.</p>
                 </div>
-                <Button type="button" className="min-h-11 gap-2" variant="outline" disabled={briefing.isPending || query.isFetching} onClick={() => briefing.mutate()}>
-                  <Sparkles aria-hidden="true" className="h-4 w-4" /> {briefing.isPending ? "Preparing…" : "Generate briefing"}
+                <Button type="button" className="min-h-11 gap-2" variant="outline" disabled={briefing.isPending || query.isFetching} onClick={() => briefing.mutate(focus)}>
+                  <Sparkles aria-hidden="true" className="h-4 w-4" /> {briefing.isPending ? "Preparing…" : "Generate specialist briefing"}
                 </Button>
               </div>
               {briefing.isError && <p role="alert" className="text-sm text-muted-foreground">AI briefing unavailable. The verified action cards remain usable.</p>}
-              {briefing.isSuccess && <div className="space-y-2 rounded-lg border p-4"><p className="text-xs text-muted-foreground">AI-generated suggestion · {briefingAt ? new Date(briefingAt).toLocaleString("en-GB") : ""} · Review before acting.</p><p className="whitespace-pre-wrap break-words text-sm">{briefing.data.answer}</p></div>}
+              {briefing.isSuccess && briefing.data.focus === focus && <div className="space-y-2 rounded-lg border p-4"><p className="text-xs text-muted-foreground">AI-generated suggestion · {definition.label} · {new Date(briefing.data.snapshot.generated_at).toLocaleString("en-GB")} · Review before acting.</p><p className="whitespace-pre-wrap break-words text-sm">{briefing.data.answer}</p></div>}
             </div>
           </>
         )}

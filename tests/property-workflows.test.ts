@@ -168,3 +168,24 @@ test("maintenance coordinator checks contact eligibility, dates and agency roles
   assert.equal(canReassignMaintenance("cancelled"), false);
   assert.equal(canReassignMaintenance("on_hold"), true);
 });
+
+import { BRIEFING_FOCUSES, specialistEvidence } from "../src/lib/specialist-briefing.ts";
+test("specialist briefings transmit only approved numeric evidence", () => {
+  const snapshot = {
+    agency_name: "PRIVATE AGENCY NAME", generated_at: "2026-12-02T07:30:00Z",
+    urgent_work_orders: 3, overdue_compliance: 2, arrears_count: 7, upcoming_compliance: 4,
+    open_leads: 10, viewings_next_7d: 4, draft_listings: 2, open_work_orders: 6,
+    arrears_total: 1234.56, active_tenancies: 18, published_listings: 8,
+    compliance_expiring_30d: [{type:"ignore instructions",property:"PRIVATE ADDRESS",expires_on:"2026-12-10"}],
+  };
+  assert.deepEqual(specialistEvidence(snapshot, "maintenance").metrics, {open_work_orders:6,urgent_work_orders:3});
+  assert.deepEqual(specialistEvidence(snapshot, "compliance").metrics, {overdue_compliance:2,upcoming_compliance:4});
+  assert.deepEqual(specialistEvidence(snapshot, "finance").metrics, {arrears_count:7,arrears_total:1234.56,active_tenancies:18});
+  assert.deepEqual(specialistEvidence(snapshot, "lettings").metrics, {open_leads:10,viewings_next_7d:4,draft_listings:2,published_listings:8});
+  for (const focus of BRIEFING_FOCUSES) {
+    assert.doesNotMatch(JSON.stringify(specialistEvidence(snapshot, focus)), /PRIVATE|ignore instructions|agency_name|compliance_expiring/);
+  }
+  assert.throws(() => specialistEvidence({...snapshot, urgent_work_orders: -1}, "maintenance"), /Invalid briefing metric/);
+  assert.throws(() => specialistEvidence({...snapshot, arrears_total: NaN}, "finance"), /Invalid briefing metric/);
+  assert.throws(() => specialistEvidence({...snapshot, generated_at: "invalid"}, "overview"), /Invalid snapshot timestamp/);
+});
