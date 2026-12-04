@@ -1,7 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -29,6 +30,8 @@ function ReportsPage({userId}:{userId:string}){
   const list=useServerFn(listReportAgencies);
   const fetchReport=useServerFn(fetchPortfolioReport);
   const exportReport=useServerFn(exportPortfolioReport);
+  const active=useRef(false);
+  useEffect(()=>{active.current=true;return()=>{active.current=false;};},[]);
   const [agencyChoice,setAgencyChoice]=useState("");
   const [month,setMonth]=useState(currentLondonMonth);
   const workspaces=useQuery({queryKey:["report-agencies",userId],queryFn:()=>list({}),retry:false,staleTime:30_000});
@@ -39,7 +42,9 @@ function ReportsPage({userId}:{userId:string}){
   const data=report.isError?undefined:report.data;
   const exporter=useMutation({
     mutationFn:({table,selected}:{table:typeof REPORT_EXPORTS[number];selected:string})=>exportReport({data:{table,agencyId:selected}}),
-    onSuccess:result=>{
+    onSuccess:async result=>{
+      const {data:auth,error}=await supabase.auth.getUser();
+      if(!active.current||error||auth.user?.id!==userId)return;
       if(!result.count){toast.info("No records to export");return;}
       const blob=new Blob([result.csv],{type:"text/csv;charset=utf-8"});
       const url=URL.createObjectURL(blob);
@@ -78,12 +83,12 @@ function ReportsPage({userId}:{userId:string}){
           {label:"Overdue balance · all months",value:money(rent.overdueMinor)},
         ].map(t=><Card key={t.label} className="border-0 shadow-card"><CardContent className="space-y-2 p-4"><div className="text-xs text-muted-foreground">{t.label}</div><div className="break-words text-xl font-bold tabular-nums sm:text-2xl">{t.value}</div></CardContent></Card>)}</div>
         <Card><CardContent className="space-y-4 p-4 sm:p-6">
-          <div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="font-semibold">Arrears ageing</h3><p className="text-xs text-muted-foreground">{rent.overdueCount} overdue charges · today excluded</p></div><Button asChild variant="outline" className="min-h-11"><Link to="/arrears">Review arrears <ArrowRight aria-hidden="true" className="ml-2 h-4 w-4"/></Link></Button></div>
+          <div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="font-semibold">Arrears ageing</h3><p className="text-xs text-muted-foreground">{rent.overdueCount} overdue charges · today excluded</p></div><Button asChild variant="outline" className="min-h-11"><Link to="/arrears" search={{agencyId}}>Review arrears <ArrowRight aria-hidden="true" className="ml-2 h-4 w-4"/></Link></Button></div>
           {ARREARS_BUCKETS.map(bucket=><div key={bucket} className="space-y-1.5"><div className="flex justify-between gap-2 text-sm"><span>{bucket}</span><span className="font-medium tabular-nums">{money(rent.ageing[bucket])}</span></div><div className="h-2 overflow-hidden rounded-full bg-muted" aria-hidden="true"><div className="h-full rounded-full bg-primary" style={{width:`${rent.overdueMinor?rent.ageing[bucket]/rent.overdueMinor*100:0}%`}}/></div></div>)}
         </CardContent></Card>
       </section>
       <section aria-label="Operational metrics" className="space-y-3"><h2 className="text-lg font-semibold">Operational overview</h2><div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">{tiles.map(t=><Card key={t.label} className="border-0 shadow-card"><CardContent className="space-y-2 p-4"><t.icon className="h-5 w-5 text-muted-foreground" aria-hidden="true"/><div className="text-xs text-muted-foreground">{t.label}</div><div className="text-2xl font-bold tabular-nums">{t.value}</div></CardContent></Card>)}</div></section>
-      <Card><CardContent className="space-y-3 p-4 sm:p-6"><h2 className="flex items-center gap-2 font-semibold"><Download className="h-4 w-4" aria-hidden="true"/> Operational CSV exports</h2><p className="text-sm text-muted-foreground">Exports contain approved operational columns for the selected agency across all dates. Tenant names, contact details, addresses, notes and documents are excluded. Keep downloaded files private.</p><div className="flex flex-wrap gap-2">{REPORT_EXPORTS.map(table=><Button key={table} variant="outline" className="min-h-11" disabled={exporter.isPending||report.isFetching} onClick={()=>exporter.mutate({table,selected:agencyId})}>{exporter.isPending&&exporter.variables?.table===table?"Exporting…":labels[table]}</Button>)}</div></CardContent></Card>
+      <Card><CardContent className="space-y-3 p-4 sm:p-6"><h2 className="flex items-center gap-2 font-semibold"><Download className="h-4 w-4" aria-hidden="true"/> Operational CSV exports</h2><p className="text-sm text-muted-foreground">Exports contain approved operational columns for the selected agency across all dates (maximum 5,000 rows per export; larger exports are rejected rather than truncated). Tenant names, contact details, addresses, notes and documents are excluded. Keep downloaded files private.</p><div className="flex flex-wrap gap-2">{REPORT_EXPORTS.map(table=><Button key={table} variant="outline" className="min-h-11" disabled={exporter.isPending||report.isFetching} onClick={()=>exporter.mutate({table,selected:agencyId})}>{exporter.isPending&&exporter.variables?.table===table?"Exporting…":labels[table]}</Button>)}</div></CardContent></Card>
     </>}
   </div>;
 }
