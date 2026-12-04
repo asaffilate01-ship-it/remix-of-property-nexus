@@ -459,3 +459,37 @@ test("saved property alerts respect exact district, recorded filters and support
   assert.equal(canAlertForCriteria({min_price:1300,max_price:1000}),false);
   assert.equal(canAlertForCriteria({...criteria,features:[""]}),false);
 });
+
+import { diaryDay,diaryDays,diaryBounds,viewingConflict,viewingDuration,permittedViewingStatuses,validateViewingOutcome,isInspectionCategory } from "../src/lib/agency-diary.ts";
+test("agency diary respects London dates and calendar boundaries",()=>{
+  assert.equal(diaryDay("2026-06-30T23:30:00Z"),"2026-07-01");
+  assert.equal(diaryDay("2026-12-31T23:30:00Z"),"2026-12-31");
+  assert.deepEqual(diaryDays("2026-12-30",4),["2026-12-30","2026-12-31","2027-01-01","2027-01-02"]);
+  assert.deepEqual(diaryBounds("2026-07-01",1),{days:["2026-07-01"],from:"2026-06-30T00:00:00.000Z",to:"2026-07-03T00:00:00.000Z"});
+  assert.throws(()=>diaryDays("2026-02-30",1),/Invalid/);
+  assert.throws(()=>diaryDays("2026-12-04",32),/Invalid/);
+});
+test("viewing overlap checks shared agent, listing or property and excludes closed appointments",()=>{
+  const proposed={id:"new",scheduled_at:"2026-12-05T10:00:00Z",duration_minutes:30,status:"pending",agent_user_id:"a",listing_id:"l",property_id:"p"};
+  const other={...proposed,id:"old",scheduled_at:"2026-12-05T09:45:00Z"};
+  assert.equal(viewingConflict(proposed,[other]),true);
+  assert.equal(viewingConflict(proposed,[{...other,agent_user_id:"b",listing_id:"other"}]),true);
+  assert.equal(viewingConflict(proposed,[{...other,agent_user_id:"b",listing_id:"other",property_id:"other"}]),false);
+  assert.equal(viewingConflict(proposed,[{...other,scheduled_at:"2026-12-05T09:30:00Z"}]),false);
+  assert.equal(viewingConflict(proposed,[{...other,scheduled_at:"2026-12-05T10:30:00Z"}]),false);
+  assert.equal(viewingConflict(proposed,[{...other,status:"cancelled"}]),false);
+  assert.equal(viewingConflict(proposed,[{...other,status:"completed"}]),false);
+  assert.equal(viewingConflict(proposed,[proposed]),false);
+  assert.throws(()=>viewingDuration(0),/duration/);
+  assert.throws(()=>viewingDuration(241),/duration/);
+});
+test("viewing outcomes protect final status and require a started appointment",()=>{
+  const now=Date.parse("2026-12-04T12:00:00Z");
+  assert.deepEqual(permittedViewingStatuses("cancelled"),["cancelled"]);
+  assert.throws(()=>validateViewingOutcome("cancelled","confirmed","2026-12-04T10:00:00Z",now,null),/final/);
+  assert.throws(()=>validateViewingOutcome("pending","completed","2026-12-04T13:00:00Z",now,"positive"),/starts/);
+  assert.throws(()=>validateViewingOutcome("pending","confirmed","2026-12-04T13:00:00Z",now,"positive"),/completed/);
+  assert.doesNotThrow(()=>validateViewingOutcome("confirmed","completed","2026-12-04T10:00:00Z",now,"offer"));
+  assert.equal(isInspectionCategory("Routine inspection"),true);
+  assert.equal(isInspectionCategory("plumbing"),false);
+});
