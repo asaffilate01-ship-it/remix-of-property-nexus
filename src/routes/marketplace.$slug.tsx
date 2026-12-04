@@ -3,6 +3,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { useQuery } from "@tanstack/react-query";
 import { PublicHeader } from "@/components/PublicHeader";
 import { PublicFooter } from "@/components/PublicFooter";
+import { listingPriceDisplay } from "@/lib/marketplace-presentation";
 import { ListingCard } from "@/components/ListingCard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -61,7 +62,7 @@ function ListingSkeleton() {
   return (
     <Shell>
       <div className="container mx-auto px-4 pt-6">
-        <div className="h-4 w-32 bg-muted rounded animate-pulse" />
+        <div className="h-4 w-32 bg-muted rounded motion-safe:animate-pulse" />
       </div>
       <div className="container mx-auto px-4 mt-4">
         <div className="aspect-[16/9] rounded-2xl bg-muted animate-pulse" />
@@ -69,22 +70,22 @@ function ListingSkeleton() {
       <div className="container mx-auto px-4 py-8 grid lg:grid-cols-3 gap-8">
         <div className="lg:col-span-2 space-y-8">
           <div className="space-y-3">
-            <div className="h-8 w-3/4 bg-muted rounded animate-pulse" />
-            <div className="h-5 w-1/2 bg-muted rounded animate-pulse" />
+            <div className="h-8 w-3/4 bg-muted rounded motion-safe:animate-pulse" />
+            <div className="h-5 w-1/2 bg-muted rounded motion-safe:animate-pulse" />
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
             {Array.from({ length: 4 }).map((_, i) => (
               <div key={i} className="rounded-xl border bg-card p-3 space-y-2">
-                <div className="h-4 w-4 bg-muted rounded animate-pulse" />
-                <div className="h-3 w-12 bg-muted rounded animate-pulse" />
-                <div className="h-5 w-16 bg-muted rounded animate-pulse" />
+                <div className="h-4 w-4 bg-muted rounded motion-safe:animate-pulse" />
+                <div className="h-3 w-12 bg-muted rounded motion-safe:animate-pulse" />
+                <div className="h-5 w-16 bg-muted rounded motion-safe:animate-pulse" />
               </div>
             ))}
           </div>
           <div className="space-y-2">
-            <div className="h-4 w-full bg-muted rounded animate-pulse" />
-            <div className="h-4 w-5/6 bg-muted rounded animate-pulse" />
-            <div className="h-4 w-4/5 bg-muted rounded animate-pulse" />
+            <div className="h-4 w-full bg-muted rounded motion-safe:animate-pulse" />
+            <div className="h-4 w-5/6 bg-muted rounded motion-safe:animate-pulse" />
+            <div className="h-4 w-4/5 bg-muted rounded motion-safe:animate-pulse" />
           </div>
         </div>
         <aside className="space-y-4">
@@ -92,17 +93,17 @@ function ListingSkeleton() {
             <div className="flex items-center gap-3">
               <div className="h-12 w-12 rounded-xl bg-muted animate-pulse" />
               <div className="space-y-2 flex-1">
-                <div className="h-4 w-24 bg-muted rounded animate-pulse" />
-                <div className="h-3 w-32 bg-muted rounded animate-pulse" />
+                <div className="h-4 w-24 bg-muted rounded motion-safe:animate-pulse" />
+                <div className="h-3 w-32 bg-muted rounded motion-safe:animate-pulse" />
               </div>
             </div>
           </div>
           <div className="rounded-xl border bg-card p-5 space-y-3">
-            <div className="h-5 w-32 bg-muted rounded animate-pulse" />
-            <div className="h-9 w-full bg-muted rounded animate-pulse" />
-            <div className="h-9 w-full bg-muted rounded animate-pulse" />
-            <div className="h-20 w-full bg-muted rounded animate-pulse" />
-            <div className="h-10 w-full bg-muted rounded animate-pulse" />
+            <div className="h-5 w-32 bg-muted rounded motion-safe:animate-pulse" />
+            <div className="h-9 w-full bg-muted rounded motion-safe:animate-pulse" />
+            <div className="h-9 w-full bg-muted rounded motion-safe:animate-pulse" />
+            <div className="h-20 w-full bg-muted rounded motion-safe:animate-pulse" />
+            <div className="h-10 w-full bg-muted rounded motion-safe:animate-pulse" />
           </div>
         </aside>
       </div>
@@ -111,14 +112,12 @@ function ListingSkeleton() {
 }
 
 export const Route = createFileRoute("/marketplace/$slug")({
-  loader: async ({ params }) => {
-    try { return await fetchListing({ data: { slug: params.slug } }); }
-    catch { return { listing: null, similar: [] }; }
-  },
+  loader: async ({ params }) => fetchListing({ data: { slug: params.slug } }),
   head: ({ params, loaderData }) => {
-    const l = (loaderData as { listing?: { title?: string; description?: string; cover_image?: string; price?: number; city?: string; bedrooms?: number; purpose?: string } } | undefined)?.listing;
+    const l = (loaderData as { listing?: { title?: string; description?: string; cover_image?: string; price?: number; price_qualifier?:string; currency?:string; city?: string; bedrooms?: number; purpose?: string;status?:string } } | undefined)?.listing;
     const url = siteUrl(`/marketplace/${params.slug}`);
-    const priceStr = l?.price ? `£${Number(l.price).toLocaleString()}` : "";
+    const display=l?listingPriceDisplay(l):null;
+    const priceStr=display?.amount!==null&&display?.amount!==undefined?display.text:display?.explicitPoa?"POA":"";
     const headline = l?.title ? `${l.title}${l.city ? `, ${l.city}` : ""}` : "Listing";
     const title = l?.title ? `${headline}${priceStr ? ` — ${priceStr}` : ""} | Gabley` : "Listing — Gabley";
     const desc = l?.description?.slice(0, 155) ?? `${l?.bedrooms ?? ""} bed property ${l?.purpose === "sale" ? "for sale" : "to let"}${l?.city ? ` in ${l.city}` : ""} on Gabley.`;
@@ -144,7 +143,7 @@ export const Route = createFileRoute("/marketplace/$slug")({
           name: l.title,
           description: l.description,
           image: l.cover_image,
-          offers: l.price ? { "@type": "Offer", price: l.price, priceCurrency: "GBP", availability: "https://schema.org/InStock", url } : undefined,
+          offers: display?.amount!==null&&display?.amount!==undefined&&l.status==="published" ? { "@type": "Offer", price: display.amount, priceCurrency: display.currency, availability: "https://schema.org/InStock", url } : undefined,
         }),
       }] : [],
     };
@@ -165,6 +164,7 @@ function ListingDetail() {
   const query = useQuery({ queryKey: ["listing", slug], queryFn: () => fn({ data: { slug } }) });
   const data = query.data as Awaited<ReturnType<typeof fn>> | undefined;
   const { isLoading } = query;
+  if(query.isError)return <ListingError error={query.error} reset={()=>void query.refetch()}/>;
 
   if (isLoading) return <ListingSkeleton />;
   const l = data?.listing;
@@ -181,9 +181,12 @@ function ListingDetail() {
     : [];
   const allPhotos = [l.cover_image, ...photos].filter((p): p is string => !!p);
   const features: string[] = Array.isArray(l.features) ? (l.features as unknown[]).filter((f): f is string => typeof f === "string") : [];
-  const price = fmt(l.price, l.currency || "GBP");
+  const display=listingPriceDisplay(l);
+  const price=display.text;
+  const priceSuffix=display.amount===null?"":l.purpose==="short_let"?" / night":l.purpose==="rent"||l.listing_type==="room"?" pcm":"";
   const isSale = l.purpose === "sale";
   const isRent = l.purpose === "rent";
+  const canEstimateMortgage=isSale&&display.amount!==null&&display.currency==="GBP";
 
   return (
     <Shell>
@@ -214,8 +217,8 @@ function ListingDetail() {
                 </div>
               </div>
               <div className="text-right">
-                <div className="text-3xl md:text-4xl font-bold text-primary">{price}{!isSale && <span className="text-base font-normal text-muted-foreground"> pcm</span>}</div>
-                {l.price_qualifier && <div className="text-xs text-muted-foreground capitalize">{l.price_qualifier.replace(/_/g, " ")}</div>}
+                <div className="text-3xl md:text-4xl font-bold text-primary">{price}<span className="text-base font-normal text-muted-foreground">{priceSuffix}</span></div>
+                {l.price_qualifier && l.price_qualifier!=="poa" && <div className="text-xs text-muted-foreground capitalize">{l.price_qualifier.replace(/_/g, " ")}</div>}
               </div>
             </div>
           </header>
@@ -229,7 +232,7 @@ function ListingDetail() {
               <TabsTrigger value="overview">Overview</TabsTrigger>
               <TabsTrigger value="features">Features</TabsTrigger>
               {(l.floorplan_url || l.tour_url) && <TabsTrigger value="tour">Floorplan & tour</TabsTrigger>}
-              {isSale && <TabsTrigger value="mortgage">Mortgage</TabsTrigger>}
+              {canEstimateMortgage && <TabsTrigger value="mortgage">Mortgage</TabsTrigger>}
               <TabsTrigger value="area">Area</TabsTrigger>
               <TabsTrigger value="nearby">Nearby</TabsTrigger>
             </TabsList>
@@ -278,7 +281,7 @@ function ListingDetail() {
                 )}
               </TabsContent>
             )}
-            {isSale && <TabsContent value="mortgage" className="pt-4"><MortgageEstimator price={Number(l.price ?? 0)} /></TabsContent>}
+            {canEstimateMortgage && <TabsContent value="mortgage" className="pt-4"><MortgageEstimator price={Number(l.price ?? 0)} /></TabsContent>}
             <TabsContent value="area" className="pt-4">
               <AreaMap lat={l.latitude} lng={l.longitude} postcode={l.postcode} />
             </TabsContent>
@@ -329,7 +332,7 @@ function ListingDetail() {
           <Card className="border-0 shadow-card">
             <CardContent className="p-4 grid grid-cols-2 gap-2">
               <SaveListingButton listingId={l.id} />
-              <OfferDialog listingId={l.id} guidePrice={l.price} purpose={l.purpose} />
+              {l.status==="published"&&<OfferDialog listingId={l.id} guidePrice={display.amount} purpose={l.purpose} />}
             </CardContent>
           </Card>
           <LeadForm listingId={l.id} />
@@ -348,7 +351,7 @@ function ListingDetail() {
 
       <StickyEnquiryBar
         price={price}
-        isSale={isSale}
+        priceSuffix={priceSuffix}
         phone={l.agencies?.phone ?? null}
         email={l.agencies?.email ?? null}
         agencyName={l.agencies?.name ?? "the agent"}
@@ -402,14 +405,14 @@ function EpcGraph({ rating }: { rating: string | null | undefined }) {
 
 function StickyEnquiryBar({
   price,
-  isSale,
+  priceSuffix,
   phone,
   email,
   agencyName,
   title,
 }: {
   price: string;
-  isSale: boolean;
+  priceSuffix: string;
   phone: string | null;
   email: string | null;
   agencyName: string;
@@ -421,7 +424,7 @@ function StickyEnquiryBar({
         <div className="min-w-0 flex-1">
           <div className="truncate text-base font-bold text-primary">
             {price}
-            {!isSale && <span className="text-xs font-normal text-muted-foreground"> pcm</span>}
+            <span className="text-xs font-normal text-muted-foreground">{priceSuffix}</span>
           </div>
           <div className="truncate text-[11px] text-muted-foreground">{agencyName}</div>
         </div>
