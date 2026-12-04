@@ -1,4 +1,5 @@
 import type { AppRole } from "./roles";
+import { calendarDate } from "./expiry-dates.ts";
 
 export const MAINTENANCE_CONTACT_TYPES = [
   "plumber", "electrician", "gas_engineer", "builder", "cleaner", "handyman",
@@ -15,7 +16,7 @@ export function maintenanceContactEligibility(
 ): "eligible" | "insurance_unknown" | "insurance_expired" | "unavailable" {
   if (!contact.is_active || !MAINTENANCE_CONTACT_TYPES.some(type => type === contact.contact_type)) return "unavailable";
   if (!contact.insurance_expires_at) return "insurance_unknown";
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(contact.insurance_expires_at)) return "insurance_unknown";
+  if (calendarDate(today) === null || calendarDate(contact.insurance_expires_at) === null) return "insurance_unknown";
   return contact.insurance_expires_at < today ? "insurance_expired" : "eligible";
 }
 
