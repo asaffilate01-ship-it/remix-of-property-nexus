@@ -319,3 +319,15 @@ test("automation runs do not report success after failed or unacknowledged steps
   assert.equal(needsManualReview({status:"pending",executed_at:"invalid"},now),true);
   assert.equal(needsManualReview({status:"done",executed_at:"2026-12-04T20:10:00Z"},now),false);
 });
+
+import { validateAutomationTrigger, validateAutomationDelay } from "../src/lib/automation-execution.ts";
+test("automation triggers must match implemented event/entity pairs and delays must be bounded",()=>{
+  assert.doesNotThrow(()=>validateAutomationTrigger("manual","deal"));
+  assert.doesNotThrow(()=>validateAutomationTrigger("lead_created","lead"));
+  assert.throws(()=>validateAutomationTrigger("lead_created","tenancy"),/unsupported_trigger/);
+  assert.throws(()=>validateAutomationTrigger("deal_created","deal"),/unsupported_trigger/);
+  for(const amount of [-1,0.5,10001,NaN,Infinity])assert.throws(()=>validateAutomationDelay(amount,"minutes"),/invalid_delay/);
+  assert.throws(()=>validateAutomationDelay(1,"weeks"),/invalid_delay/);
+  assert.doesNotThrow(()=>validateAutomationDelay(0,"minutes"));
+  assert.doesNotThrow(()=>validateAutomationDelay(10000,"days"));
+});
