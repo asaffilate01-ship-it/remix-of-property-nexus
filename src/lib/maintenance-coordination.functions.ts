@@ -6,13 +6,14 @@ import { z } from "zod";
 import { isAppRole } from "@/lib/roles";
 import { isWorkOrderAssigneeRole } from "@/lib/work-order-state";
 import { canCoordinateMaintenance, canReassignMaintenance, maintenanceContactEligibility, MAINTENANCE_CONTACT_TYPES } from "@/lib/maintenance-coordination";
+import { maintenancePlanningPatch } from "@/lib/maintenance-review";
 import { currentLondonDate } from "@/lib/tenant-rent";
 
 async function access(supabase: SupabaseClient<Database>, userId: string, id: string) {
   const [profile, roles, workOrder] = await Promise.all([
     supabase.from("profiles").select("primary_role").eq("id", userId).maybeSingle(),
     supabase.from("user_roles").select("role").eq("user_id", userId),
-    supabase.from("work_orders").select("id,agency_id,contact_id,tenancy_id,status,updated_at").eq("id", id).maybeSingle(),
+    supabase.from("work_orders").select("id,agency_id,contact_id,tenancy_id,status,updated_at,scheduled_for,estimated_cost,actual_cost").eq("id", id).maybeSingle(),
   ]);
   if (profile.error || roles.error || workOrder.error || !workOrder.data) throw new Error("Work order unavailable.");
   const role = profile.data?.primary_role === "admin" || roles.data?.some(r => r.role === "admin") ? "admin" : profile.data?.primary_role;
@@ -118,4 +119,25 @@ export const postMaintenanceNote = createServerFn({ method: "POST" })
       .select("id").single();
     if (error || !saved) throw new Error("Unable to confirm note was saved. Retry.");
     return { ok: true };
+  });
+
+export const updateMaintenancePlanning = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((input:unknown)=>orderInput.extend({
+    version:z.string().min(1).max(64),
+    scheduled_for:z.string().max(40).nullable().optional(),
+    estimated_cost:z.number().nullable().optional(),
+    actual_cost:z.number().nullable().optional(),
+  }).strict().refine(value=>value.scheduled_for!==undefined||value.estimated_cost!==undefined||value.actual_cost!==undefined,"Select a planning change.").parse(input))
+  .handler(async({data,context})=>{
+    const {order,canAssign}=await access(context.supabase,context.userId,data.id);
+    if(!canAssign)throw new Error("Only authorised maintenance managers can edit planning and cost information.");
+    if(order.updated_at!==data.version)throw new Error("Work order changed. Refresh before saving.");
+    const patch=maintenancePlanningPatch(order,data);
+    if(!Object.keys(patch).length)return {changed:false};
+    const updated=await context.supabase.from("work_orders").update(patch)
+      .eq("id",order.id).eq("agency_id",order.agency_id).eq("updated_at",data.version)
+      .select("id").maybeSingle();
+    if(updated.error||!updated.data)throw new Error("Work order changed or could not be saved.");
+    return {changed:true};
   });
