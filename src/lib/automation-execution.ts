@@ -1,0 +1,58 @@
+export const AUTOMATION_ENTITIES = ["lead","listing","viewing","offer","tenancy","contact","deal"] as const;
+export type AutomationEntity = typeof AUTOMATION_ENTITIES[number];
+export const ENTITY_TABLES = {
+  lead:"leads",listing:"listings",viewing:"viewings",offer:"offers",tenancy:"tenancies",contact:"contacts",deal:"deals",
+} as const;
+export const SUPPORTED_ACTIONS = ["wait","create_alert","create_task","send_email","webhook"] as const;
+const LINK_BY_ENTITY: Record<AutomationEntity,string> = {
+  lead:"/leads",listing:"/listings",viewing:"/viewings",offer:"/offers",tenancy:"/tenancies",contact:"/contacts",deal:"/pipeline",
+};
+export function entityLink(entity: AutomationEntity) {return LINK_BY_ENTITY[entity];}
+function object(value: unknown): Record<string,unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("invalid_action_configuration");
+  return value as Record<string,unknown>;
+}
+function required(value:unknown,max:number):string {
+  if(typeof value!=="string" || !value.trim() || value.length>max)throw new Error("invalid_action_configuration");
+  return value.trim();
+}
+function optional(value:unknown,max:number):string|null {
+  return value==null||value===""?null:required(value,max);
+}
+export function validateAutomationAction(action: string, entity: AutomationEntity, configuration: unknown) {
+  if (!AUTOMATION_ENTITIES.includes(entity)) throw new Error("invalid_entity");
+  const cfg=object(configuration ?? {});
+  switch(action) {
+    case "wait": return {kind:"wait"} as const;
+    case "create_alert": {
+      const title=required(cfg.title??cfg.message,200);
+      const severity=cfg.severity??"info";
+      if(severity!=="info"&&severity!=="warning"&&severity!=="critical")throw new Error("invalid_action_configuration");
+      return {kind:"create_alert",title,body:optional(cfg.body??cfg.description,2000),severity} as const;
+    }
+    case "create_task": {
+      if(entity!=="tenancy"&&entity!=="listing")throw new Error("unsupported_action_for_entity");
+      const priority=cfg.priority??"medium";
+      if(priority!=="low"&&priority!=="medium"&&priority!=="high"&&priority!=="emergency")throw new Error("invalid_action_configuration");
+      return {kind:"create_task",title:required(cfg.title,200),description:optional(cfg.description,4000),priority} as const;
+    }
+    case "send_email": {
+      const to=required(cfg.to_email,320).toLowerCase();
+      if(!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(to))throw new Error("invalid_action_configuration");
+      return {kind:"send_email",to,subject:optional(cfg.subject,200)??"Notification from Gabley",body:required(cfg.text??cfg.body,10000)} as const;
+    }
+    case "webhook":return {kind:"webhook",url:required(cfg.url,2048),method:cfg.method} as const;
+    default:throw new Error("unsupported_action");
+  }
+}
+export type StepOutcome="pending"|"done"|"skipped"|"failed";
+export function runOutcome(statuses:readonly StepOutcome[]):"running"|"completed"|"failed" {
+  if(statuses.includes("failed"))return "failed";
+  if(!statuses.length||statuses.includes("pending"))return "running";
+  return "completed";
+}
+export function needsManualReview(step:{status:string;executed_at:string|null}, now:number, thresholdMs=120_000) {
+  if(step.status!=="pending"||!step.executed_at)return false;
+  const claimed=Date.parse(step.executed_at);
+  return !Number.isFinite(claimed)||now-claimed>=thresholdMs;
+}
