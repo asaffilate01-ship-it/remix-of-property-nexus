@@ -109,11 +109,12 @@ async function dispatch(admin:Admin,run:Run,step:Step,claimed:Claimed){
   switch(action.kind){
     case "wait":return;
     case "create_alert":{
-      const result=await admin.from("alerts").upsert({
+      const result=await admin.from("alerts").insert({
+        id:claimed.id,
         agency_id:run.agency_id,kind:"automation_alert",severity:action.severity,title:action.title,body:action.body,
         link:entityLink(entity),entity_id:run.entity_id,entity_type:entity,dedupe_key:`track:${claimed.id}:alert`,
-      },{onConflict:"agency_id,dedupe_key",ignoreDuplicates:true});
-      if(result.error)throw new Error("alert_write_failed");
+      }).select("id").maybeSingle();
+      if(result.error||!result.data)throw new Error("alert_write_failed");
       return;
     }
     case "create_task":{
@@ -141,11 +142,6 @@ async function dispatch(admin:Admin,run:Run,step:Step,claimed:Claimed){
       });
       if(queued.error||!queued.data)throw new Error("email_queue_failed");
       return;
-    }
-    case "webhook":{
-      // Do not send arbitrary run context or enable cross-agency webhooks
-      // without a separately verified per-agency destination contract.
-      throw new Error("webhook_not_enabled");
     }
   }
 }
