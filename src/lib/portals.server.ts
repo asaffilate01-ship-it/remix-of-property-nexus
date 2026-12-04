@@ -1,5 +1,6 @@
 // Server-only portal feed builders and real-time push adapters.
-import { PORTAL_META, type PortalId } from "./portals";
+import type { PortalId } from "./portals";
+import { safeExternalUrl } from "./url-safety";
 
 export type FeedListing = {
   id: string;
@@ -51,10 +52,15 @@ const esc = (v: unknown): string =>
 const toArray = (v: unknown): string[] =>
   Array.isArray(v) ? v.filter((x) => typeof x === "string") as string[] : [];
 
-const photoUrls = (l: FeedListing, origin: string): string[] =>
-  toArray(l.photos).map((p) =>
-    p.startsWith("http") ? p : `${origin.replace(/\/$/, "")}/storage/${p.replace(/^\//, "")}`,
-  );
+const mediaUrl=(value:string|null|undefined)=>{const safe=safeExternalUrl(value);return safe?.startsWith("https://")?safe:null;};
+const photoUrls = (l: FeedListing, _origin: string): string[] => {
+  const photos=Array.isArray(l.photos)?l.photos:[];
+  return photos.flatMap(photo=>{
+    const raw=typeof photo==="string"?photo:photo&&typeof photo==="object"&&"url" in photo&&typeof photo.url==="string"?photo.url:null;
+    const safe=mediaUrl(raw);
+    return safe?[safe]:[];
+  });
+};
 
 const isSale = (l: FeedListing) => l.purpose === "sale" || l.listing_type === "sale";
 
@@ -108,8 +114,8 @@ function buildBlm(listings: FeedListing[], channel: FeedChannel, origin: string)
       clean(l.description),
       clean(feats[0]), clean(feats[1]), clean(feats[2]),
       imgs[0] ?? "", imgs[1] ?? "", imgs[2] ?? "",
-      l.floorplan_url ?? "",
-      l.tour_url ?? "",
+      mediaUrl(l.floorplan_url) ?? "",
+      mediaUrl(l.tour_url) ?? "",
       l.status === "published" ? "1" : "0",
       l.latitude ?? "", l.longitude ?? "",
       l.updated_at.replace("T", " ").slice(0, 19),
@@ -153,7 +159,7 @@ function buildZpgXml(listings: FeedListing[], channel: FeedChannel, origin: stri
     ${l.available_from ? `<available_from_date>${esc(l.available_from)}</available_from_date>` : ""}
     <features>${toArray(l.features).slice(0, 10).map((f) => `<feature>${esc(f)}</feature>`).join("")}</features>
     <detail_url>${esc(listingUrl(origin, l))}</detail_url>
-    <media>${imgs.slice(0, 20).map((u, i) => `<image><url>${esc(u)}</url><rank>${i + 1}</rank></image>`).join("")}${l.floorplan_url ? `<floorplan><url>${esc(l.floorplan_url)}</url></floorplan>` : ""}${l.tour_url ? `<virtual_tour><url>${esc(l.tour_url)}</url></virtual_tour>` : ""}</media>
+    <media>${imgs.slice(0, 20).map((u, i) => `<image><url>${esc(u)}</url><rank>${i + 1}</rank></image>`).join("")}${mediaUrl(l.floorplan_url) ? `<floorplan><url>${esc(mediaUrl(l.floorplan_url))}</url></floorplan>` : ""}${mediaUrl(l.tour_url) ? `<virtual_tour><url>${esc(mediaUrl(l.tour_url))}</url></virtual_tour>` : ""}</media>
     <update_date>${esc(l.updated_at)}</update_date>
   </property>`;
     })
@@ -190,7 +196,7 @@ function buildOtmXml(listings: FeedListing[], channel: FeedChannel, origin: stri
     <features>${toArray(l.features).slice(0, 10).map((f) => `<feature>${esc(f)}</feature>`).join("")}</features>
     <url>${esc(listingUrl(origin, l))}</url>
     <images>${imgs.slice(0, 20).map((u, i) => `<image order="${i + 1}">${esc(u)}</image>`).join("")}</images>
-    ${l.floorplan_url ? `<floorplan>${esc(l.floorplan_url)}</floorplan>` : ""}
+    ${mediaUrl(l.floorplan_url) ? `<floorplan>${esc(mediaUrl(l.floorplan_url))}</floorplan>` : ""}
     <last_updated>${esc(l.updated_at)}</last_updated>
   </property>`;
     })
@@ -235,8 +241,8 @@ function buildJson(listings: FeedListing[], origin: string): string {
         longitude: l.longitude,
         features: toArray(l.features),
         images: photoUrls(l, origin),
-        floorplan_url: l.floorplan_url,
-        tour_url: l.tour_url,
+        floorplan_url: mediaUrl(l.floorplan_url),
+        tour_url: mediaUrl(l.tour_url),
         updated_at: l.updated_at,
       })),
     },
