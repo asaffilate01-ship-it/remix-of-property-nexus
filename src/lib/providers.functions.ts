@@ -3,17 +3,12 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 import { ESIGN_PROVIDERS, REFERENCING_PROVIDERS } from "@/lib/providers";
 
-async function resolveAgencyId(supabase: any, userId: string): Promise<string | null> {
-  const owned = await supabase.from("agencies").select("id").eq("owner_id", userId).limit(1).maybeSingle();
-  if (owned.data?.id) return owned.data.id;
-  const mem = await supabase.from("agency_members").select("agency_id").eq("user_id", userId).limit(1).maybeSingle();
-  return mem.data?.agency_id ?? null;
-}
-
 export const listProviderConnections = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .handler(async ({ context }) => {
-    const agencyId = await resolveAgencyId(context.supabase, context.userId);
+  .validator((input:unknown)=>z.object({agencyId:z.string().uuid().optional()}).strict().parse(input??{}))
+  .handler(async ({ data:input, context }) => {
+    const {resolveAgencyId}=await import("@/lib/portals-core.server");
+    const agencyId = await resolveAgencyId(context.supabase, context.userId,input.agencyId);
     if (!agencyId) return { agency_id: null, connections: [], secrets: {} as Record<string, boolean> };
     const { data, error } = await context.supabase
       .from("provider_connections")
@@ -32,7 +27,8 @@ export const listProviderConnections = createServerFn({ method: "GET" })
       ZOOPLA_API_KEY: Boolean(process.env.ZOOPLA_API_KEY),
       RIGHTMOVE_API_KEY: Boolean(process.env.RIGHTMOVE_API_KEY),
     };
-    return { agency_id: agencyId, connections: data ?? [], secrets };
+    const connections=(data??[]).map(row=>{const config=row.config&&typeof row.config==="object"&&!Array.isArray(row.config)?row.config:{};return {id:row.id,kind:row.kind,provider:row.provider,enabled:row.enabled,config:{account_ref:typeof config.account_ref==="string"?config.account_ref:null,test_mode:config.test_mode!==false}};});
+    return { agency_id: agencyId, connections, secrets };
   });
 
 export const upsertProviderConnection = createServerFn({ method: "POST" })
@@ -40,6 +36,7 @@ export const upsertProviderConnection = createServerFn({ method: "POST" })
   .validator((d: unknown) =>
     z
       .object({
+        agencyId:z.string().uuid().optional(),
         kind: z.enum(["referencing", "esign"]),
         provider: z.string().min(1).max(64),
         enabled: z.boolean().default(true),
@@ -56,8 +53,10 @@ export const upsertProviderConnection = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    const agencyId = await resolveAgencyId(context.supabase, context.userId);
-    if (!agencyId) throw new Error("You need an agency before connecting providers.");
+    const {resolveAgencyId}=await import("@/lib/portals-core.server");
+    const agencyId = await resolveAgencyId(context.supabase, context.userId,data.agencyId);
+    if (!agencyId) throw new Error("Select an authorised agency.");
+    if(data.api_url)throw new Error("Custom provider endpoints require server-operator approval. Leave the override blank.");
     const { data: row, error } = await context.supabase
       .from("provider_connections")
       .upsert(
