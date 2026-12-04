@@ -1,211 +1,98 @@
-import { createFileRoute, useParams, Link } from "@tanstack/react-router";
-import { useCallback, useEffect, useState } from "react";
-import { supabase } from "@/integrations/supabase/client";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
+import { useServerFn } from "@tanstack/react-start";
+import { getAutomationEditor, writeAutomationStep, setAutomationActive } from "@/lib/automation-editor.functions";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Plus, Trash2, ArrowLeft } from "lucide-react";
+import { Textarea } from "@/components/ui/textarea";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { ArrowLeft, Plus, Save, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/PageHeader";
+import { SUPPORTED_ACTIONS } from "@/lib/automation-execution";
 
-export const Route = createFileRoute("/_authenticated/automations/$id")({
-  head: () => ({ meta: [{ title: "Automation steps — Gabley" }] }),
-  component: AutomationDetail,
+export const Route=createFileRoute("/_authenticated/automations/$id")({
+  head:()=>({meta:[{title:"Automation steps — Gabley"}]}),
+  component:EditorRoute,
 });
-
-type Step = {
-  id: string;
-  step_order: number;
-  delay_amount: number;
-  delay_unit: string;
-  action_type: string;
-  action_config: any;
-};
-type Template = {
-  id: string;
-  name: string;
-  description: string | null;
-  trigger_event: string;
-  entity_type: string;
-  is_active: boolean;
-};
-
-const ACTIONS = [
-  "send_email",
-  "send_sms",
-  "create_task",
-  "create_alert",
-  "add_tag",
-  "assign_to",
-  "wait",
-  "webhook",
-];
-const UNITS = ["minutes", "hours", "days"];
-
-function AutomationDetail() {
-  const { id } = useParams({ from: "/_authenticated/automations/$id" });
-  const [tpl, setTpl] = useState<Template | null>(null);
-  const [steps, setSteps] = useState<Step[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    const [t, s] = await Promise.all([
-      supabase.from("track_templates").select("*").eq("id", id).maybeSingle(),
-      supabase.from("track_steps").select("*").eq("template_id", id).order("step_order"),
-    ]);
-    setTpl((t.data as any) ?? null);
-    setSteps((s.data as any) ?? []);
-    setLoading(false);
-  }, [id]);
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  const addStep = async () => {
-    const next = steps.length ? Math.max(...steps.map((s) => s.step_order)) + 1 : 1;
-    const { error } = await supabase
-      .from("track_steps")
-      .insert({
-        template_id: id,
-        step_order: next,
-        delay_amount: 1,
-        delay_unit: "days" as any,
-        action_type: "send_email" as any,
-        action_config: {},
-      });
-    if (error) return toast.error(error.message);
-    void load();
+function EditorRoute(){
+  const {id}=Route.useParams();
+  const {user}=Route.useRouteContext();
+  return <AutomationDetail key={user.id+":"+id} id={id}/>;
+}
+type Step={id:string;step_order:number;delay_amount:number;delay_unit:string;action_type:string;action_config:unknown;updated_at:string};
+type Template={id:string;name:string;description:string|null;trigger_event:string;entity_type:string;is_active:boolean;updated_at:string};
+type Draft={delay:string;unit:string;action:string;title:string;body:string;recipient:string;subject:string;priority:string;severity:string};
+function text(value:unknown){return typeof value==="string"?value:"";}
+function draftFor(step:Step):Draft{
+  const c=step.action_config && typeof step.action_config==="object" && !Array.isArray(step.action_config)?step.action_config as Record<string,unknown>:{};
+  return {delay:String(step.delay_amount),unit:step.delay_unit,action:step.action_type,title:text(c.title??c.message),body:text(c.body??c.text??c.description),recipient:text(c.to_email),subject:text(c.subject),priority:text(c.priority)||"medium",severity:text(c.severity)||"info"};
+}
+function AutomationDetail({id}:{id:string}){
+  const read=useServerFn(getAutomationEditor),write=useServerFn(writeAutomationStep),toggle=useServerFn(setAutomationActive);
+  const [tpl,setTpl]=useState<Template|null>(null);
+  const [steps,setSteps]=useState<Step[]>([]);
+  const [drafts,setDrafts]=useState<Record<string,Draft>>({});
+  const [editable,setEditable]=useState(false);
+  const [loading,setLoading]=useState(true);
+  const [error,setError]=useState(false);
+  const [busy,setBusy]=useState(false);
+  const [reload,setReload]=useState(0);
+  useEffect(()=>{
+    let active=true;
+    setLoading(true);setError(false);
+    void read({data:{id}}).then(result=>{
+      if(!active)return;
+      setTpl(result.template);setSteps(result.steps);
+      setDrafts(Object.fromEntries(result.steps.map(s=>[s.id,draftFor(s)])));
+      setEditable(result.editable);
+    }).catch(()=>{if(active)setError(true);}).finally(()=>{if(active)setLoading(false);});
+    return()=>{active=false;};
+  },[id,reload]);
+  const change=(sid:string,field:keyof Draft,value:string)=>setDrafts(prev=>({...prev,[sid]:{...prev[sid],[field]:value}}));
+  const mutate=async(fn:()=>Promise<unknown>,message:string)=>{
+    if(busy)return;
+    setBusy(true);
+    try{await fn();toast.success(message);setReload(n=>n+1);}
+    catch(e){toast.error(e instanceof Error?e.message:"Unable to save changes.");}
+    finally{setBusy(false);}
   };
-
-  const updateStep = async (sid: string, patch: Partial<Step>) => {
-    const { error } = await supabase
-      .from("track_steps")
-      .update(patch as any)
-      .eq("id", sid);
-    if (error) return toast.error(error.message);
-    void load();
+  const save=(step:Step)=>{
+    const d=drafts[step.id];
+    if(!d||!/^\d+$/.test(d.delay))return toast.error("Enter a whole number for the delay.");
+    const config=d.action==="create_alert"?{title:d.title,body:d.body,severity:d.severity}:d.action==="create_task"?{title:d.title,description:d.body,priority:d.priority}:d.action==="send_email"?{to_email:d.recipient,subject:d.subject,body:d.body}:{};
+    void mutate(()=>write({data:{templateId:id,operation:"update",stepId:step.id,version:step.updated_at,delayAmount:Number(d.delay),delayUnit:d.unit,actionType:d.action,config}}),"Step saved");
   };
-
-  const removeStep = async (sid: string) => {
-    if (!confirm("Delete this step?")) return;
-    const { error } = await supabase.from("track_steps").delete().eq("id", sid);
-    if (error) return toast.error(error.message);
-    void load();
-  };
-
-  if (loading)
-    return (
-      <div className="p-8">
-        <Card className="animate-pulse">
-          <CardContent className="h-32" />
-        </Card>
-      </div>
-    );
-  if (!tpl)
-    return (
-      <div className="p-8">
-        <Card>
-          <CardContent className="p-8 text-center">Template not found.</CardContent>
-        </Card>
-      </div>
-    );
-
-  return (
-    <div className="space-y-6">
-      <PageHeader
-        title={tpl.name}
-        description={tpl.description ?? "Automation workflow"}
-        actions={
-          <Button asChild variant="outline">
-            <Link to="/automations">
-              <ArrowLeft className="mr-2 h-4 w-4" /> Back
-            </Link>
-          </Button>
-        }
-      />
-
-      <div className="flex flex-wrap gap-2">
-        <Badge variant={tpl.is_active ? "default" : "secondary"}>
-          {tpl.is_active ? "Active" : "Paused"}
-        </Badge>
-        <Badge variant="outline">on {tpl.trigger_event.replaceAll("_", " ")}</Badge>
-        <Badge variant="outline">{tpl.entity_type}</Badge>
-      </div>
-
-      <div className="space-y-2">
-        {steps.map((s, i) => (
-          <Card key={s.id} className="border-0 shadow-card">
-            <CardContent className="p-4 grid grid-cols-1 md:grid-cols-[40px_1fr_1fr_2fr_auto] items-end gap-3">
-              <div className="text-xs font-bold text-muted-foreground">#{i + 1}</div>
-              <div>
-                <Label className="text-xs">Wait</Label>
-                <Input
-                  type="number"
-                  value={s.delay_amount}
-                  onChange={(e) => updateStep(s.id, { delay_amount: Number(e.target.value) })}
-                />
-              </div>
-              <div>
-                <Label className="text-xs">Unit</Label>
-                <Select
-                  value={s.delay_unit}
-                  onValueChange={(val) => updateStep(s.id, { delay_unit: val })}
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {UNITS.map((u) => (
-                      <SelectItem key={u} value={u}>
-                        {u}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div>
-                <Label className="text-xs">Action</Label>
-                <Select
-                  value={s.action_type}
-                  onValueChange={(val) => updateStep(s.id, { action_type: val })}
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {ACTIONS.map((a) => (
-                      <SelectItem key={a} value={a}>
-                        {a.replaceAll("_", " ")}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <Button
-                size="icon"
-                variant="ghost"
-                className="text-destructive"
-                onClick={() => removeStep(s.id)}
-              >
-                <Trash2 className="h-4 w-4" />
-              </Button>
-            </CardContent>
-          </Card>
-        ))}
-        <Button variant="outline" className="w-full" onClick={addStep}>
-          <Plus className="mr-2 h-4 w-4" /> Add step
-        </Button>
-      </div>
-    </div>
-  );
+  if(loading)return <Card role="status"><CardContent className="p-6">Loading workflow…</CardContent></Card>;
+  if(error||!tpl)return <Card role="alert"><CardContent className="space-y-3 p-6"><p>Unable to verify this workflow.</p><Button onClick={()=>setReload(n=>n+1)}>Try again</Button></CardContent></Card>;
+  const available=SUPPORTED_ACTIONS.filter(a=>a!=="create_task"||["tenancy","listing"].includes(tpl.entity_type)).filter(a=>a!=="send_email"||tpl.entity_type!=="listing");
+  const canEdit=editable&&!busy;
+  return <div className="space-y-6">
+    <PageHeader title={tpl.name} description={tpl.description??"Configure a reviewed workflow before activating it."} actions={<Button asChild variant="outline"><Link to="/automations"><ArrowLeft className="mr-2 h-4 w-4" aria-hidden="true"/>Back</Link></Button>}/>
+    <div className="flex flex-wrap gap-2 items-center"><Badge variant={tpl.is_active?"default":"secondary"}>{tpl.is_active?"Active":"Paused"}</Badge><Badge variant="outline">{tpl.trigger_event.replaceAll("_"," ")}</Badge><Badge variant="outline">{tpl.entity_type}</Badge><Button size="sm" variant="outline" disabled={busy} onClick={()=>void mutate(()=>toggle({data:{id,active:!tpl.is_active,version:tpl.updated_at}}),tpl.is_active?"Workflow paused":"Workflow activated")}>{tpl.is_active?"Pause workflow":"Activate saved workflow"}</Button></div>
+    <Card><CardContent className="space-y-2 p-4 text-sm text-muted-foreground"><p>{editable?"Edit and save each step before activation.":"Steps are read-only while active or after any execution has been recorded. Create a new template for a revised workflow."}</p><p>Email steps only accept the enrolled record’s verified email address. Webhooks, SMS, tag changes and assignments are unavailable in this worker. Pausing does not undo an action already in progress.</p></CardContent></Card>
+    {steps.map(step=>{
+      const d=drafts[step.id];if(!d)return null;
+      return <Card key={step.id}><CardContent className="space-y-4 p-4 sm:p-6">
+        <div className="flex justify-between items-center gap-3"><h2 className="font-semibold">Step {step.step_order}</h2><Badge variant="outline">{step.action_type.replaceAll("_"," ")}</Badge></div>
+        <fieldset disabled={!canEdit} className="space-y-4">
+        <div className="grid gap-3 sm:grid-cols-3">
+          <div><Label htmlFor={step.id+"-delay"}>Delay</Label><Input id={step.id+"-delay"} type="number" min={0} max={10000} step={1} value={d.delay} onChange={e=>change(step.id,"delay",e.target.value)}/></div>
+          <div><Label>Unit</Label><Select disabled={!canEdit} value={d.unit} onValueChange={v=>change(step.id,"unit",v)}><SelectTrigger aria-label="Delay unit"><SelectValue/></SelectTrigger><SelectContent>{["minutes","hours","days"].map(u=><SelectItem key={u} value={u}>{u}</SelectItem>)}</SelectContent></Select></div>
+          <div><Label>Action</Label><Select disabled={!canEdit} value={d.action} onValueChange={v=>change(step.id,"action",v)}><SelectTrigger aria-label="Action"><SelectValue/></SelectTrigger><SelectContent>{!available.some(a=>a===d.action)&&<SelectItem value={d.action} disabled>{d.action} (unavailable)</SelectItem>}{available.map(a=><SelectItem key={a} value={a}>{a.replaceAll("_"," ")}</SelectItem>)}</SelectContent></Select></div>
+        </div>
+        {["create_task","create_alert"].includes(d.action)&&<div><Label htmlFor={step.id+"-title"}>Title</Label><Input id={step.id+"-title"} maxLength={200} value={d.title} onChange={e=>change(step.id,"title",e.target.value)}/></div>}
+        {d.action==="send_email"&&<><div><Label htmlFor={step.id+"-recipient"}>Verified record email</Label><Input id={step.id+"-recipient"} type="email" maxLength={320} value={d.recipient} onChange={e=>change(step.id,"recipient",e.target.value)}/></div><div><Label htmlFor={step.id+"-subject"}>Subject</Label><Input id={step.id+"-subject"} maxLength={200} value={d.subject} onChange={e=>change(step.id,"subject",e.target.value)}/></div></>}
+        {["create_task","create_alert","send_email"].includes(d.action)&&<div><Label htmlFor={step.id+"-body"}>Message / description</Label><Textarea id={step.id+"-body"} maxLength={d.action==="send_email"?10000:d.action==="create_task"?4000:2000} value={d.body} onChange={e=>change(step.id,"body",e.target.value)}/></div>}
+        {d.action==="create_task"&&<Select disabled={!canEdit} value={d.priority} onValueChange={v=>change(step.id,"priority",v)}><SelectTrigger aria-label="Task priority"><SelectValue/></SelectTrigger><SelectContent>{["low","medium","high","emergency"].map(v=><SelectItem key={v} value={v}>{v}</SelectItem>)}</SelectContent></Select>}
+        {d.action==="create_alert"&&<Select disabled={!canEdit} value={d.severity} onValueChange={v=>change(step.id,"severity",v)}><SelectTrigger aria-label="Alert severity"><SelectValue/></SelectTrigger><SelectContent>{["info","warning","critical"].map(v=><SelectItem key={v} value={v}>{v}</SelectItem>)}</SelectContent></Select>}
+        </fieldset>
+        {editable&&<div className="flex flex-wrap gap-2"><Button disabled={busy} onClick={()=>save(step)}><Save className="mr-2 h-4 w-4" aria-hidden="true"/>Save step</Button><Button disabled={busy} variant="outline" onClick={()=>{if(confirm("Delete this unused draft step?"))void mutate(()=>write({data:{templateId:id,operation:"delete",stepId:step.id,version:step.updated_at}}),"Step removed");}}><Trash2 className="mr-2 h-4 w-4" aria-hidden="true"/>Remove</Button></div>}
+      </CardContent></Card>;
+    })}
+    {editable&&<Button variant="outline" disabled={busy||steps.length>=50} className="w-full min-h-11" onClick={()=>void mutate(()=>write({data:{templateId:id,operation:"add"}}),"Draft wait step added")}><Plus aria-hidden="true" className="mr-2 h-4 w-4"/>Add step</Button>}
+  </div>;
 }
