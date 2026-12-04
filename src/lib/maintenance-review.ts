@@ -1,6 +1,6 @@
 import { calendarDate } from "./expiry-dates.ts";
 
-export const MAINTENANCE_REVIEW_FILTERS = ["all","attention","unassigned","past_appointment","ageing","scheduled","unscheduled"] as const;
+export const MAINTENANCE_REVIEW_FILTERS = ["all","active","attention","unassigned","past_appointment","ageing","scheduled","unscheduled"] as const;
 export type MaintenanceReviewFilter = typeof MAINTENANCE_REVIEW_FILTERS[number];
 export type ReviewJob = {
   id:string; status:string; priority:string; created_at:string; scheduled_for:string|null; contact_id:string|null;
@@ -31,6 +31,7 @@ export function matchesMaintenanceReview(job:ReviewJob, filter:MaintenanceReview
   const r=maintenanceReview(job,now);
   switch(filter){
     case "all":return true;
+    case "active":return r.active;
     case "attention":return r.attention;
     case "unassigned":return r.unassigned;
     case "past_appointment":return r.pastAppointment;
