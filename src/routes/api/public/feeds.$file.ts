@@ -8,23 +8,23 @@ export const Route = createFileRoute("/api/public/feeds/$file")({
       GET: async ({ params }) => {
         const file = String((params as { file?: string }).file ?? "");
         const match = /^([a-f0-9]{32,96})\.(blm|xml|json)$/i.exec(file);
-        if (!match) return new Response("Not found", { status: 404 });
+        const privateHeaders={"cache-control":"private, no-store","x-robots-tag":"noindex, nofollow","referrer-policy":"no-referrer","x-content-type-options":"nosniff"};
+        if (!match) return new Response("Not found", { status: 404,headers:privateHeaders });
 
         const { buildFeedForToken } = await import("@/lib/portals-core.server");
         let feed;
         try {
           feed = await buildFeedForToken(match[1].toLowerCase(), match[2].toLowerCase());
         } catch (e) {
-          console.error("portal feed error", e);
-          return new Response("Feed unavailable", { status: 500 });
+          console.error("portal feed unavailable");
+          return new Response("Feed unavailable", { status: 503,headers:privateHeaders });
         }
-        if (!feed) return new Response("Not found", { status: 404 });
+        if (!feed) return new Response("Not found", { status: 404,headers:privateHeaders });
 
         return new Response(feed.body, {
           headers: {
             "content-type": feed.contentType,
-            "cache-control": "public, max-age=300",
-            "x-robots-tag": "noindex",
+            ...privateHeaders,
           },
         });
       },
