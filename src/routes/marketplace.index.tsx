@@ -243,7 +243,8 @@ function MarketplacePage() {
 
   const activeFilters: string[] = [];
   if (s.postcode) activeFilters.push(`📍 ${s.postcode}${s.radius ? ` · ${s.radius} mi` : ""}`);
-  else if (s.city && s.radius) activeFilters.push(`📍 ${s.city} · ${s.radius} mi`);
+  else if (s.city) activeFilters.push(`${s.city}${s.radius?` · ${s.radius} mi`:""}`);
+  if(s.q)activeFilters.push(`Keyword: ${s.q}`);
   if (s.property_type && s.property_type !== "any") activeFilters.push(s.property_type);
   if (s.min_price) activeFilters.push(`from £${s.min_price.toLocaleString()}`);
   if (s.max_price) activeFilters.push(`to £${s.max_price.toLocaleString()}`);
@@ -512,6 +513,7 @@ function MarketplacePage() {
             <div className="text-xs sm:text-sm text-muted-foreground">
               {isError?"Search unavailable":isLoading?"Searching…":`${data?.listings.length??0} shown`}
               {isFetching ? " · updating…" : ""}
+              {data?.limited&&!isError&&" · Search candidate limit reached; refine your criteria"}
               {(s.city || s.postcode) && (
                 <span className="ml-1">
                   in <strong className="text-foreground">{s.postcode ?? s.city}</strong>
@@ -619,7 +621,7 @@ function MarketplacePage() {
               <div className="mx-auto h-14 w-14 rounded-2xl bg-muted flex items-center justify-center mb-3">
                 <Search className="h-6 w-6 text-muted-foreground" />
               </div>
-              <p className="font-medium">No listings match your search</p>
+              <p className="font-medium">{data?.limited?"No matches in the current candidate set":"No listings match your search"}</p>
               <p className="mt-1 text-sm text-muted-foreground">
                 Try widening your filters or browsing all categories.
               </p>
