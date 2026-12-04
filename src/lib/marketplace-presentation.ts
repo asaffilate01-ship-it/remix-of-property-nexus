@@ -1,4 +1,4 @@
-export type PublicPrice = {price:number|null|undefined;currency?:string|null;price_qualifier?:string|null};
+export type PublicPrice = {price?:number|null;currency?:string|null;price_qualifier?:string|null};
 export function listingPriceDisplay(input:PublicPrice):{text:string;amount:number|null;currency:string|null;explicitPoa:boolean} {
   const explicitPoa=input.price_qualifier==="poa";
   if(explicitPoa)return {text:"POA",amount:null,currency:null,explicitPoa:true};
