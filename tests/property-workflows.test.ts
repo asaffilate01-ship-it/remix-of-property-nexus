@@ -252,3 +252,40 @@ test("certificate dates cannot run backwards and month horizons clamp correctly"
   assert.equal(addCalendarMonths("2023-10-31",4),"2024-02-29");
   assert.equal(addCalendarMonths("2026-12-02",4),"2027-04-02");
 });
+
+import { buildRentReport, arrearsBucket, safeReportCsv } from "../src/lib/reporting-integrity.ts";
+test("financial reports reconcile charge cohorts, partial allocations and ageing",()=>{
+  const rows=[
+    {id:"a",tenancy_id:"t1",due_date:"2026-12-01",amount:1000,paid_amount:400.25,status:"due"},
+    {id:"b",tenancy_id:"t1",due_date:"2026-11-01",amount:700,paid_amount:200,status:"overdue"},
+    {id:"c",tenancy_id:"t2",due_date:"2026-09-01",amount:600,paid_amount:100,status:"paid"},
+    {id:"d",tenancy_id:"t2",due_date:"2026-12-04",amount:300,paid_amount:0,status:"due"},
+    {id:"e",tenancy_id:"t2",due_date:"2026-12-10",amount:250,paid_amount:null,status:"due"},
+    {id:"f",tenancy_id:"t3",due_date:"2026-12-01",amount:100,paid_amount:0,status:"waived"},
+    {id:"g",tenancy_id:"t3",due_date:"2026-11-30",amount:100,paid_amount:100,status:"paid"},
+  ];
+  const r=buildRentReport(rows,"2026-12-04","2026-12");
+  assert.equal(r.expectedMinor,155000);
+  assert.equal(r.allocatedMinor,40025);
+  assert.equal(r.outstandingMonthMinor,114975);
+  assert.equal(r.overdueMinor,159975);
+  assert.equal(r.overdueCount,3);
+  assert.deepEqual(r.ageing,{"1–30 days":59975,"31–60 days":50000,"61–90 days":0,"91+ days":50000});
+  assert.equal(r.tenancies[0].tenancy_id,"t1");
+  assert.equal(r.tenancies[0].outstandingMinor,109975);
+  assert.equal(r.tenancies[0].oldestDue,"2026-11-01");
+  assert.equal(r.tenancies[0].periods,2);
+  assert.throws(()=>buildRentReport([...rows,rows[0]],"2026-12-04","2026-12"),/duplicate/);
+  assert.throws(()=>buildRentReport([{...rows[0],paid_amount:1001}],"2026-12-04","2026-12"),/Invalid rent/);
+  assert.throws(()=>buildRentReport([{...rows[0],due_date:"2026-02-30"}],"2026-12-04","2026-12"),/Invalid rent charge date/);
+});
+test("arrears age buckets use inclusive boundaries",()=>{
+  assert.deepEqual([1,30,31,60,61,90,91].map(arrearsBucket),["1–30 days","1–30 days","31–60 days","31–60 days","61–90 days","61–90 days","91+ days"]);
+  assert.throws(()=>arrearsBucket(0),/Invalid/);
+});
+test("CSV reports neutralise spreadsheet formulas and quote values without altering numeric cells",()=>{
+  assert.equal(safeReportCsv(["name","balance"],[["=1+1",100],["  +SUM(A1)",-12.5],['a,"b"',null]]),"\"name\",\"balance\"\r\n\"'=1+1\",\"100\"\r\n\"'  +SUM(A1)\",\"-12.5\"\r\n\"a,\"\"b\"\"\",\"\"");
+  assert.match(safeReportCsv(["text"],[["\t@SUM(1)"]]), /'\t@SUM/);
+  assert.throws(()=>safeReportCsv(["x"],[[Infinity]]),/Invalid report value/);
+  assert.throws(()=>safeReportCsv(["x"],[[1,2]]),/Invalid report row/);
+});
