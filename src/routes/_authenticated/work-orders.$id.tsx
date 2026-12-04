@@ -1,6 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { updateWorkOrderState } from "@/lib/work-order-state.functions";
+import { MaintenancePlanning } from "@/components/maintenance/MaintenancePlanning";
+import { maintenanceReview, maintenanceReviewLabels } from "@/lib/maintenance-review";
 import { MaintenanceCoordination } from "@/components/maintenance/MaintenanceCoordination";
 import { allowedWorkOrderStatuses, canManageWorkOrders, WORK_ORDER_PRIORITIES, type WorkOrderStatus, type WorkOrderPriority } from "@/lib/work-order-state";
 import { roleCanAccessPath } from "@/lib/route-access";
@@ -76,6 +78,8 @@ function WorkOrderDetail() {
     );
   }
 
+  const review = maintenanceReview(data, Date.now());
+  const labels = maintenanceReviewLabels(review);
   const statuses = allowedWorkOrderStatuses(role, data.status);
   const busy = update.isPending || isFetching;
   const property = (data as { properties?: { id: string; title: string; address: string | null; city: string | null } | null }).properties;
@@ -110,11 +114,12 @@ function WorkOrderDetail() {
         </div>
       </div>
 
+      {labels.length>0&&<Card><CardContent className="space-y-2 p-4"><h2 className="font-semibold">Operational review</h2><div className="flex flex-wrap gap-2">{labels.map(label=><Badge key={label} variant={review.urgent&&label==="High-priority review"?"destructive":"outline"}>{label}</Badge>)}</div><p className="text-xs text-muted-foreground">Recorded data only. Review prompts are not agreed or statutory deadlines, and a past appointment does not confirm a missed visit.</p></CardContent></Card>}
       {data.description && (
         <Card>
           <CardContent className="p-5">
             <p className="text-xs uppercase tracking-wider text-muted-foreground font-semibold mb-2">Description</p>
-            <p className="text-sm whitespace-pre-wrap">{data.description}</p>
+            <p className="text-sm whitespace-pre-wrap break-words">{data.description}</p>
           </CardContent>
         </Card>
       )}
@@ -131,8 +136,8 @@ function WorkOrderDetail() {
                   <p className="text-xs text-muted-foreground truncate">{property.address}{property.city ? `, ${property.city}` : ""}</p>
                 </div>
               </div>
-              {roleCanAccessPath(role, "/properties") && <Link to="/properties" className="inline-flex items-center gap-1.5 text-xs text-primary hover:underline">
-                <ExternalLink className="h-3 w-3" /> Open property list
+              {roleCanAccessPath(role, "/properties") && <Link to="/properties" search={{record:property.id}} className="inline-flex items-center gap-1.5 text-xs text-primary hover:underline">
+                <ExternalLink className="h-3 w-3" /> Open property
               </Link>}
             </CardContent>
           </Card>
@@ -152,10 +157,10 @@ function WorkOrderDetail() {
       <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
         {data.scheduled_for && (
           <span className="inline-flex items-center gap-1.5">
-            <Calendar className="h-3.5 w-3.5" /> Scheduled {format(new Date(data.scheduled_for), "d MMM, HH:mm")}
+            <Calendar className="h-3.5 w-3.5" /> Scheduled {new Date(data.scheduled_for).toLocaleString("en-GB",{timeZone:"Europe/London"})+" UK time"}
           </span>
         )}
-        {data.completed_at && <span className="inline-flex items-center gap-1.5"><Calendar className="h-3.5 w-3.5" /> Completed {format(new Date(data.completed_at), "d MMM yyyy, HH:mm")}</span>}
+        {data.completed_at && <span className="inline-flex items-center gap-1.5"><Calendar className="h-3.5 w-3.5" /> Completed {new Date(data.completed_at).toLocaleString("en-GB",{timeZone:"Europe/London"})+" UK time"}</span>}
         {data.estimated_cost != null && (
           <span className="inline-flex items-center gap-1.5">
             <Banknote className="h-3.5 w-3.5" /> Est. £{Number(data.estimated_cost).toLocaleString()}
@@ -164,6 +169,7 @@ function WorkOrderDetail() {
         <Badge variant="secondary" className="capitalize">{data.priority}</Badge>
         <Badge variant="outline" className="capitalize">{data.status.replace(/_/g, " ")}</Badge>
       </div>
+      {canManageWorkOrders(role)&&<MaintenancePlanning key={user.id+":"+id+":"+data.updated_at} order={data} userId={user.id} canManage={true} busy={busy}/>}
       <MaintenanceCoordination key={user.id + ":" + id} id={id} userId={user.id} version={data.updated_at} />
     </div>
   );
