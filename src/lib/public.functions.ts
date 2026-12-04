@@ -75,6 +75,7 @@ function getRoomRents(rooms: unknown): number[] {
 }
 
 function withDisplayPrice<T extends { is_hmo?: boolean | null; price: number | null; price_qualifier?: string | null; rooms?: unknown }>(listing: T): T {
+  if (listing.price_qualifier === "poa") return { ...listing, price: null };
   if (!listing.is_hmo || listing.price != null) return listing;
   const roomRents = getRoomRents(listing.rooms);
   if (!roomRents.length) return listing;
@@ -309,6 +310,29 @@ export const fetchMarketplaceMeta = createServerFn({ method: "GET" }).handler(as
     topCities,
   };
 });
+
+// Compare only current public listings; do not fetch private records, room data or contact details.
+export const fetchComparisonListings = createServerFn({ method: "GET" })
+  .validator(z.object({
+    ids: z.array(z.string().uuid()).min(1).max(3),
+  }).strict())
+  .handler(async ({ data }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const ids = [...new Set(data.ids)];
+    const { data: rows, error } = await supabaseAdmin.from("listings")
+      .select("id,slug,title,listing_type,purpose,price,price_qualifier,currency,bedrooms,bathrooms,city,cover_image,is_hmo,epc_rating,tenure,floor_area_sqft,bills_included,furnished,status")
+      .in("id", ids)
+      .eq("marketplace_publish", true)
+      .in("status", ["published", "under_offer", "let_agreed"]);
+    if (error || !rows) throw new Error("Unable to verify selected listings.");
+    const byId = new Map(rows.map(row => [row.id, row]));
+    const listings = await Promise.all(ids.flatMap(id => {
+      const row = byId.get(id);
+      return row ? [async () => ({ ...row, price: row.price_qualifier === "poa" ? null : row.price,
+        cover_image: await signListingPhotoValue(supabaseAdmin, row.cover_image) })] : [];
+    }).map(resolve => resolve()));
+    return { listings, unavailable: ids.filter(id => !byId.has(id)), checkedAt: new Date().toISOString() };
+  });
 
 export const fetchListing = createServerFn({ method: "GET" })
   .validator(z.object({ slug: z.string() }))
