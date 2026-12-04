@@ -44,6 +44,7 @@ export function MaintenancePlanning({order,userId,canManage,busy:parentBusy}:{or
         qc.invalidateQueries({queryKey:["work-order",userId,order.id]}),
         qc.invalidateQueries({queryKey:["maintenance-coordination",userId,order.id]}),
         qc.invalidateQueries({queryKey:["portfolio-report",userId]}),
+        qc.invalidateQueries({queryKey:["maintenance-expenditure",userId]}),
       ]);
     }catch(e){
       toast.error(e instanceof Error?e.message:"Unable to save planning details.");

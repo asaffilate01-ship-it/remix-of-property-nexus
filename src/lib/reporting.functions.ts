@@ -6,6 +6,7 @@ import { z } from "zod";
 import { collectPages } from "./portfolio-summary";
 import { currentLondonDate, rentChargeOutstandingMinor } from "./tenant-rent";
 import { statementMonthBounds } from "./owner-statement";
+import { maintenanceExpenditure } from "./maintenance-expenditure";
 import { buildRentReport, safeReportCsv } from "./reporting-integrity";
 
 type Client = SupabaseClient<Database>;
@@ -98,6 +99,40 @@ export const fetchPortfolioReport=createServerFn({method:"GET"})
     return {agency,month:data.month,today,generatedAt:now.toISOString(),
       counts:{properties:checkedCount(properties),listings:checkedCount(listings),tenancies:checkedCount(tenancies),leads:checkedCount(leads),workOrders:checkedCount(workOrders),pastExpiry:new Set([...directExpiry,...propertyExpiry,...tenancyExpiry].map(r=>r.id)).size},
       rent:rentTotals};
+  });
+
+// Separate query: a maintenance reporting failure must not hide rent reports.
+export const fetchMaintenanceExpenditure=createServerFn({method:"GET"})
+  .middleware([requireSupabaseAuth])
+  .validator(z.object({agencyId:z.string().uuid(),month:z.string().regex(/^20\d{2}-(0[1-9]|1[0-2])$/)}).strict())
+  .handler(async({data,context})=>{
+    const db=context.supabase,id=data.agencyId;
+    const agency=await requireAgency(db,context.userId,id);
+    const now=new Date(),asAt=now.toISOString();
+    if(data.month>currentLondonDate(now).slice(0,7))throw new Error("Choose a current or earlier month.");
+    const {workFrom,workTo}=statementMonthBounds(data.month);
+    const columns="id,status,category,contact_id,completed_at,estimated_cost,actual_cost" as const;
+    const [completed,active,missing,future]=await Promise.all([
+      collectPages((from,to)=>db.from("work_orders").select(columns).eq("agency_id",id).eq("status","completed")
+        .gte("completed_at",workFrom).lt("completed_at",workTo).lte("completed_at",asAt).order("id").range(from,to)),
+      collectPages((from,to)=>db.from("work_orders").select(columns).eq("agency_id",id).in("status",["open","in_progress","on_hold"]).order("id").range(from,to)),
+      db.from("work_orders").select("id",{count:"exact",head:true}).eq("agency_id",id).eq("status","completed").is("completed_at",null),
+      db.from("work_orders").select("id",{count:"exact",head:true}).eq("agency_id",id).eq("status","completed").gt("completed_at",asAt),
+    ]);
+    const report=maintenanceExpenditure([...completed,...active],data.month,asAt);
+    const ids=report.contractors.flatMap(row=>row.contactId?[row.contactId]:[]);
+    const contacts:{id:string;full_name:string;company_name:string|null}[]=[];
+    for(let index=0;index<ids.length;index+=50){
+      const group=await collectPages((from,to)=>db.from("contacts").select("id,full_name,company_name").eq("agency_id",id)
+        .in("id",ids.slice(index,index+50)).order("id").range(from,to));
+      contacts.push(...group);
+    }
+    const names=new Map(contacts.map(contact=>[contact.id,[contact.full_name,contact.company_name].filter(Boolean).join(" · ")]));
+    return {...report,agency,generatedAt:asAt,
+      completedWithoutDate:checkedCount(missing)+report.completedWithoutDate,
+      futureCompletion:checkedCount(future)+report.futureCompletion,
+      contractors:report.contractors.map(row=>({...row,label:row.contactId?names.get(row.contactId)||"Contact unavailable":"Unassigned"})),
+    };
   });
 
 export const fetchArrearsReport=createServerFn({method:"GET"})
