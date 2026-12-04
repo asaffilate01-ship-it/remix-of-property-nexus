@@ -1,9 +1,11 @@
 import { Link } from "@tanstack/react-router";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Bed, Bath, MapPin } from "lucide-react";
+import { Bed, Bath, MapPin, Columns2 } from "lucide-react";
 import { SaveListingButton } from "@/components/marketplace/SaveListingButton";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
+import { Button } from "@/components/ui/button";
+import { listingPriceDisplay } from "@/lib/marketplace-presentation";
 import { ListingImage } from "@/components/ListingImage";
 
 export type ListingCardData = {
@@ -33,10 +35,11 @@ function isNew(created_at?: string | null) {
   return Number.isFinite(age) && age >= 0 && age < 3 * 86400000;
 }
 
-export function ListingCard({ l }: { l: ListingCardData }) {
-  const price = l.price ? new Intl.NumberFormat("en-GB", { style: "currency", currency: l.currency || "GBP", maximumFractionDigits: 0 }).format(Number(l.price)) : "POA";
-  const suffix = l.listing_type === "sale" || price === "POA" ? "" : " pcm";
-  const qualifier = l.price_qualifier && l.price_qualifier !== "none" ? l.price_qualifier.replace(/_/g, " ") : null;
+export function ListingCard({ l, compare }: { l: ListingCardData; compare?:{selected:boolean;disabled:boolean;toggle:()=>void} }) {
+  const display = listingPriceDisplay(l);
+  const price = display.text;
+  const suffix = display.amount!==null&&l.listing_type!=="sale"&&l.purpose!=="short_let" ? " pcm" : display.amount!==null&&l.purpose==="short_let"?" / night":"";
+  const qualifier = l.price_qualifier && !["none","poa"].includes(l.price_qualifier) ? l.price_qualifier.replace(/_/g, " ") : null;
 
   return (
     <div className="group relative">
@@ -82,6 +85,7 @@ export function ListingCard({ l }: { l: ListingCardData }) {
       <div className="absolute right-3 top-3 z-20 rounded-full bg-card/95 shadow-sm backdrop-blur">
         <SaveListingButton listingId={l.id} listingTitle={l.title} variant="ghost" size="icon" />
       </div>
+      {compare&&<Button type="button" variant={compare.selected?"secondary":"outline"} className="mt-2 min-h-11 w-full gap-2" aria-pressed={compare.selected} disabled={compare.disabled&&!compare.selected} aria-label={(compare.selected?"Remove ":"Compare ")+l.title} onClick={compare.toggle}><Columns2 aria-hidden="true" className="h-4 w-4"/>{compare.selected?"Selected for comparison":"Compare property"}</Button>}
     </div>
   );
 }
