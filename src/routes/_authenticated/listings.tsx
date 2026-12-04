@@ -15,6 +15,7 @@ import {
   DialogTrigger,
   DialogFooter,
 } from "@/components/ui/dialog";
+import { ListingPortalFeeds } from "@/components/marketplace/ListingPortalFeeds";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -633,6 +634,7 @@ function ListingsPage({ userId }: { userId: string }) {
                     </AlertDialog>
                   </div>
                 </div>
+                {l.agency_id&&<ListingPortalFeeds key={userId+":"+l.id} listingId={l.id} title={l.title} userId={userId} status={l.status}/>}
               </CardContent>
             </Card>
           ))}
