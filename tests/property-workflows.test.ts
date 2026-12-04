@@ -381,3 +381,43 @@ test("maintenance planning validates exact money, schedule and editable lifecycl
   assert.deepEqual(maintenancePlanningPatch({...open,scheduled_for:stamp},{scheduled_for:stamp}),{});
   assert.equal(maintenanceContactEligibility({is_active:true,contact_type:"plumber",insurance_expires_at:"2027-02-30"},"2026-12-04"),"insurance_unknown");
 });
+
+import { maintenanceExpenditure } from "../src/lib/maintenance-expenditure.ts";
+test("maintenance expenditure reports comparable costs, unknowns and London completion month",()=>{
+  const base={id:"a",status:"completed",category:"Plumbing",contact_id:"c1",completed_at:"2026-06-30T23:30:00Z",estimated_cost:100,actual_cost:120.25};
+  const rows=[
+    base,
+    {...base,id:"b",estimated_cost:0,actual_cost:0},
+    {...base,id:"c",contact_id:null,category:null,estimated_cost:75,actual_cost:null},
+    {...base,id:"d",contact_id:"c2",category:"Electrical",estimated_cost:null,actual_cost:200},
+    {...base,id:"e",completed_at:"2026-07-31T23:30:00Z",actual_cost:999},
+    {...base,id:"f",status:"cancelled",actual_cost:999},
+    {...base,id:"g",status:"open",completed_at:null,estimated_cost:300,actual_cost:null},
+    {...base,id:"h",status:"on_hold",completed_at:null,estimated_cost:0,actual_cost:null},
+    {...base,id:"i",status:"in_progress",completed_at:null,estimated_cost:null,actual_cost:null},
+    {...base,id:"j",completed_at:null},
+    {...base,id:"k",completed_at:"2027-01-01T00:00:00Z"},
+  ];
+  const report=maintenanceExpenditure(rows,"2026-07","2026-12-04T12:00:00Z");
+  assert.deepEqual(report.totals,{jobs:4,actualRecorded:3,actualMissing:1,actualMinor:32025,comparableJobs:2,comparableEstimateMinor:10000,comparableActualMinor:12025,varianceMinor:2025,aboveEstimate:1});
+  assert.deepEqual(report.pipeline,{jobs:3,estimateRecorded:2,estimateMissing:1,estimateMinor:30000});
+  assert.equal(report.completedWithoutDate,1);
+  assert.equal(report.futureCompletion,1);
+  assert.equal(report.categories[0].label,"Electrical");
+  assert.equal(report.contractors.find(g=>g.contactId==="c1")?.varianceMinor,2025);
+  assert.equal(report.contractors.find(g=>g.contactId===null)?.actualMissing,1);
+  assert.equal(report.categories.reduce((sum,g)=>sum+g.actualMinor,0),report.totals.actualMinor);
+  assert.equal(report.contractors.reduce((sum,g)=>sum+g.actualMinor,0),report.totals.actualMinor);
+  assert.throws(()=>maintenanceExpenditure([base,base],"2026-07","2026-12-04T12:00:00Z"),/duplicate/);
+  assert.throws(()=>maintenanceExpenditure([{...base,actual_cost:-1}],"2026-07","2026-12-04T12:00:00Z"),/cost/);
+  assert.throws(()=>maintenanceExpenditure([{...base,actual_cost:0.001}],"2026-07","2026-12-04T12:00:00Z"),/cost/);
+  assert.throws(()=>maintenanceExpenditure([base],"2027-01","2026-12-04T12:00:00Z"),/period/);
+});
+test("maintenance variance never treats a missing estimate or missing actual as zero",()=>{
+  const base={id:"a",status:"completed",category:null,contact_id:null,completed_at:"2026-12-01T12:00:00Z",estimated_cost:null,actual_cost:0};
+  const r=maintenanceExpenditure([base,{...base,id:"b",estimated_cost:100,actual_cost:null}],"2026-12","2026-12-04T12:00:00Z");
+  assert.equal(r.totals.actualRecorded,1);
+  assert.equal(r.totals.actualMissing,1);
+  assert.equal(r.totals.comparableJobs,0);
+  assert.equal(r.totals.actualMinor,0);
+});
