@@ -4,9 +4,9 @@ export function listingPriceDisplay(input:PublicPrice):{text:string;amount:numbe
   if(explicitPoa)return {text:"POA",amount:null,currency:null,explicitPoa:true};
   const amount=input.price;
   const currency=(input.currency??"").trim().toUpperCase();
-  if(typeof amount!=="number"||!Number.isFinite(amount)||amount<=0||!/^\p{Lu}{3}$/u.test(currency))return {text:"Price not recorded",amount:null,currency:null,explicitPoa:false};
+  if(typeof amount!=="number"||!Number.isFinite(amount)||amount<=0||!/^[A-Z]{3}$/.test(currency))return {text:"Price not recorded",amount:null,currency:null,explicitPoa:false};
   try {
-    const text=new Intl.NumberFormat("en-GB",{style:"currency",currency,maximumFractionDigits:2}).format(amount);
+    const text=new Intl.NumberFormat("en-GB",{style:"currency",currency,minimumFractionDigits:0,maximumFractionDigits:2}).format(amount);
     return {text,amount,currency,explicitPoa:false};
   }catch{return {text:"Price not recorded",amount:null,currency:null,explicitPoa:false};}
 }
