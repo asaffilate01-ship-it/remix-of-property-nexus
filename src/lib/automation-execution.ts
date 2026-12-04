@@ -57,3 +57,27 @@ export function needsManualReview(step:{status:string;executed_at:string|null}, 
   const claimed=Date.parse(step.executed_at);
   return !Number.isFinite(claimed)||now-claimed>=thresholdMs;
 }
+
+/** Only triggers backed by the existing insert-trigger migration are advertised. */
+export const AUTOMATION_TRIGGER_OPTIONS = [
+  {event:"manual",entity:"lead",label:"Manual — lead"},
+  {event:"manual",entity:"listing",label:"Manual — listing"},
+  {event:"manual",entity:"viewing",label:"Manual — viewing"},
+  {event:"manual",entity:"offer",label:"Manual — offer"},
+  {event:"manual",entity:"tenancy",label:"Manual — tenancy"},
+  {event:"manual",entity:"contact",label:"Manual — contact"},
+  {event:"manual",entity:"deal",label:"Manual — deal"},
+  {event:"lead_created",entity:"lead",label:"New enquiry"},
+  {event:"listing_created",entity:"listing",label:"New listing"},
+  {event:"viewing_booked",entity:"viewing",label:"New viewing"},
+  {event:"offer_received",entity:"offer",label:"New offer"},
+  {event:"tenancy_started",entity:"tenancy",label:"New tenancy record"},
+  {event:"contact_created",entity:"contact",label:"New contact"},
+] as const;
+
+export function validateAutomationTrigger(event:string,entity:string) {
+  if(!AUTOMATION_TRIGGER_OPTIONS.some(t=>t.event===event&&t.entity===entity))throw new Error("unsupported_trigger");
+}
+export function validateAutomationDelay(amount:number,unit:string){
+  if(!Number.isSafeInteger(amount)||amount<0||amount>10000||!["minutes","hours","days"].includes(unit))throw new Error("invalid_delay");
+}
