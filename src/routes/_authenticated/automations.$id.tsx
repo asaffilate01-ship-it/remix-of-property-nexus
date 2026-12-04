@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
-import { getAutomationEditor, writeAutomationStep, setAutomationActive } from "@/lib/automation-editor.functions";
+import { getAutomationEditor, writeAutomationStep, setAutomationActive, enrollReviewedAutomation } from "@/lib/automation-editor.functions";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -32,7 +32,7 @@ function draftFor(step:Step):Draft{
   return {delay:String(step.delay_amount),unit:step.delay_unit,action:step.action_type,title:text(c.title??c.message),body:text(c.body??c.text??c.description),recipient:text(c.to_email),subject:text(c.subject),priority:text(c.priority)||"medium",severity:text(c.severity)||"info"};
 }
 function AutomationDetail({id}:{id:string}){
-  const read=useServerFn(getAutomationEditor),write=useServerFn(writeAutomationStep),toggle=useServerFn(setAutomationActive);
+  const read=useServerFn(getAutomationEditor),write=useServerFn(writeAutomationStep),toggle=useServerFn(setAutomationActive),enroll=useServerFn(enrollReviewedAutomation);
   const [tpl,setTpl]=useState<Template|null>(null);
   const [steps,setSteps]=useState<Step[]>([]);
   const [drafts,setDrafts]=useState<Record<string,Draft>>({});
@@ -41,6 +41,7 @@ function AutomationDetail({id}:{id:string}){
   const [error,setError]=useState(false);
   const [busy,setBusy]=useState(false);
   const [reload,setReload]=useState(0);
+  const [entityId,setEntityId]=useState("");
   useEffect(()=>{
     let active=true;
     setLoading(true);setError(false);
@@ -70,10 +71,11 @@ function AutomationDetail({id}:{id:string}){
   if(error||!tpl)return <Card role="alert"><CardContent className="space-y-3 p-6"><p>Unable to verify this workflow.</p><Button onClick={()=>setReload(n=>n+1)}>Try again</Button></CardContent></Card>;
   const available=SUPPORTED_ACTIONS.filter(a=>a!=="create_task"||["tenancy","listing"].includes(tpl.entity_type)).filter(a=>a!=="send_email"||tpl.entity_type!=="listing");
   const canEdit=editable&&!busy;
+  const unsaved=steps.some(step=>JSON.stringify(drafts[step.id])!==JSON.stringify(draftFor(step)));
   return <div className="space-y-6">
     <PageHeader title={tpl.name} description={tpl.description??"Configure a reviewed workflow before activating it."} actions={<Button asChild variant="outline"><Link to="/automations"><ArrowLeft className="mr-2 h-4 w-4" aria-hidden="true"/>Back</Link></Button>}/>
-    <div className="flex flex-wrap gap-2 items-center"><Badge variant={tpl.is_active?"default":"secondary"}>{tpl.is_active?"Active":"Paused"}</Badge><Badge variant="outline">{tpl.trigger_event.replaceAll("_"," ")}</Badge><Badge variant="outline">{tpl.entity_type}</Badge><Button size="sm" variant="outline" disabled={busy} onClick={()=>void mutate(()=>toggle({data:{id,active:!tpl.is_active,version:tpl.updated_at}}),tpl.is_active?"Workflow paused":"Workflow activated")}>{tpl.is_active?"Pause workflow":"Activate saved workflow"}</Button></div>
-    <Card><CardContent className="space-y-2 p-4 text-sm text-muted-foreground"><p>{editable?"Edit and save each step before activation.":"Steps are read-only while active or after any execution has been recorded. Create a new template for a revised workflow."}</p><p>Email steps only accept the enrolled record’s verified email address. Webhooks, SMS, tag changes and assignments are unavailable in this worker. Pausing does not undo an action already in progress.</p></CardContent></Card>
+    <div className="flex flex-wrap gap-2 items-center"><Badge variant={tpl.is_active?"default":"secondary"}>{tpl.is_active?"Active":"Paused"}</Badge><Badge variant="outline">{tpl.trigger_event.replaceAll("_"," ")}</Badge><Badge variant="outline">{tpl.entity_type}</Badge><Button size="sm" variant="outline" disabled={busy||(!tpl.is_active&&unsaved)} onClick={()=>void mutate(()=>toggle({data:{id,active:!tpl.is_active,version:tpl.updated_at}}),tpl.is_active?"Workflow paused":"Workflow activated")}>{tpl.is_active?"Pause workflow":"Activate saved workflow"}</Button></div>
+    <Card><CardContent className="space-y-2 p-4 text-sm text-muted-foreground"><p>{editable?"Edit and save each step before activation.":"Steps are read-only while active or after any execution has been recorded. Create a new template for a revised workflow."}</p><p>Email steps only accept an address matching the enrolled record. Delivery remains subject to the email queue. Webhooks, SMS, tag changes and assignments are unavailable in this worker. Pausing does not undo an action already in progress.</p></CardContent></Card>
     {steps.map(step=>{
       const d=drafts[step.id];if(!d)return null;
       return <Card key={step.id}><CardContent className="space-y-4 p-4 sm:p-6">
@@ -85,14 +87,16 @@ function AutomationDetail({id}:{id:string}){
           <div><Label>Action</Label><Select disabled={!canEdit} value={d.action} onValueChange={v=>change(step.id,"action",v)}><SelectTrigger aria-label="Action"><SelectValue/></SelectTrigger><SelectContent>{!available.some(a=>a===d.action)&&<SelectItem value={d.action} disabled>{d.action} (unavailable)</SelectItem>}{available.map(a=><SelectItem key={a} value={a}>{a.replaceAll("_"," ")}</SelectItem>)}</SelectContent></Select></div>
         </div>
         {["create_task","create_alert"].includes(d.action)&&<div><Label htmlFor={step.id+"-title"}>Title</Label><Input id={step.id+"-title"} maxLength={200} value={d.title} onChange={e=>change(step.id,"title",e.target.value)}/></div>}
-        {d.action==="send_email"&&<><div><Label htmlFor={step.id+"-recipient"}>Verified record email</Label><Input id={step.id+"-recipient"} type="email" maxLength={320} value={d.recipient} onChange={e=>change(step.id,"recipient",e.target.value)}/></div><div><Label htmlFor={step.id+"-subject"}>Subject</Label><Input id={step.id+"-subject"} maxLength={200} value={d.subject} onChange={e=>change(step.id,"subject",e.target.value)}/></div></>}
+        {d.action==="send_email"&&<><div><Label htmlFor={step.id+"-recipient"}>Recorded recipient email</Label><Input id={step.id+"-recipient"} type="email" maxLength={320} value={d.recipient} onChange={e=>change(step.id,"recipient",e.target.value)}/></div><div><Label htmlFor={step.id+"-subject"}>Subject</Label><Input id={step.id+"-subject"} maxLength={200} value={d.subject} onChange={e=>change(step.id,"subject",e.target.value)}/></div></>}
         {["create_task","create_alert","send_email"].includes(d.action)&&<div><Label htmlFor={step.id+"-body"}>Message / description</Label><Textarea id={step.id+"-body"} maxLength={d.action==="send_email"?10000:d.action==="create_task"?4000:2000} value={d.body} onChange={e=>change(step.id,"body",e.target.value)}/></div>}
         {d.action==="create_task"&&<Select disabled={!canEdit} value={d.priority} onValueChange={v=>change(step.id,"priority",v)}><SelectTrigger aria-label="Task priority"><SelectValue/></SelectTrigger><SelectContent>{["low","medium","high","emergency"].map(v=><SelectItem key={v} value={v}>{v}</SelectItem>)}</SelectContent></Select>}
         {d.action==="create_alert"&&<Select disabled={!canEdit} value={d.severity} onValueChange={v=>change(step.id,"severity",v)}><SelectTrigger aria-label="Alert severity"><SelectValue/></SelectTrigger><SelectContent>{["info","warning","critical"].map(v=><SelectItem key={v} value={v}>{v}</SelectItem>)}</SelectContent></Select>}
         </fieldset>
-        {editable&&<div className="flex flex-wrap gap-2"><Button disabled={busy} onClick={()=>save(step)}><Save className="mr-2 h-4 w-4" aria-hidden="true"/>Save step</Button><Button disabled={busy} variant="outline" onClick={()=>{if(confirm("Delete this unused draft step?"))void mutate(()=>write({data:{templateId:id,operation:"delete",stepId:step.id,version:step.updated_at}}),"Step removed");}}><Trash2 className="mr-2 h-4 w-4" aria-hidden="true"/>Remove</Button></div>}
+        {editable&&<div className="flex flex-wrap gap-2"><Button disabled={busy} onClick={()=>save(step)}><Save className="mr-2 h-4 w-4" aria-hidden="true"/>Save step</Button><Button disabled={busy||unsaved} variant="outline" onClick={()=>{if(confirm("Delete this unused draft step?"))void mutate(()=>write({data:{templateId:id,operation:"delete",stepId:step.id,version:step.updated_at}}),"Step removed");}}><Trash2 className="mr-2 h-4 w-4" aria-hidden="true"/>Remove</Button></div>}
       </CardContent></Card>;
     })}
-    {editable&&<Button variant="outline" disabled={busy||steps.length>=50} className="w-full min-h-11" onClick={()=>void mutate(()=>write({data:{templateId:id,operation:"add"}}),"Draft wait step added")}><Plus aria-hidden="true" className="mr-2 h-4 w-4"/>Add step</Button>}
+    {unsaved&&<p role="status" className="text-sm text-muted-foreground">Save the current step before activating. Refreshing discards unsaved edits.</p>}
+    {tpl.is_active&&tpl.trigger_event==="manual"&&<Card><CardContent className="space-y-3 p-4 sm:p-6"><h2 className="font-semibold">Enrol a record manually</h2><p className="text-sm text-muted-foreground">Enter the ID of an existing {tpl.entity_type} in this agency. Starting a workflow can queue messages or create records; review its steps first.</p><Label htmlFor="enrol-record">Record ID</Label><Input id="enrol-record" value={entityId} onChange={e=>setEntityId(e.target.value)} placeholder="Record UUID" maxLength={36}/><Button disabled={busy||!entityId.trim()} onClick={()=>{if(confirm("Start this reviewed workflow for the selected record?"))void mutate(async()=>{await enroll({data:{templateId:id,entityId:entityId.trim()}});setEntityId("");},"Workflow enrolled");}}>Start reviewed workflow</Button><Button asChild variant="outline"><Link to="/automations/runs">View executions</Link></Button></CardContent></Card>}
+    {editable&&<Button variant="outline" disabled={busy||steps.length>=50||unsaved} className="w-full min-h-11" onClick={()=>void mutate(()=>write({data:{templateId:id,operation:"add"}}),"Draft wait step added")}><Plus aria-hidden="true" className="mr-2 h-4 w-4"/>Add step</Button>}
   </div>;
 }
