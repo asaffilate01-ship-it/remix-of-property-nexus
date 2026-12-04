@@ -24,15 +24,16 @@ export const Route = createFileRoute("/api/public/hooks/match-saved-searches")({
         if (unauthorized) return unauthorized;
 
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-        const { data: searches, error: searchError } = await supabaseAdmin
-          .from("saved_searches")
-          .select("id, user_id, name, criteria, last_notified_at, frequency, alert_email, alert_push, polygon").order("id").limit(5001);
-
-        if (searchError) {
-          console.error("Saved-search worker could not load searches", searchError.message);
-          return Response.json({ ok: false, error: "Saved searches are unavailable" }, { status: 500 });
+        const searches: Pick<import("@/integrations/supabase/types").Database["public"]["Tables"]["saved_searches"]["Row"],"id"|"user_id"|"name"|"criteria"|"last_notified_at"|"frequency"|"alert_email"|"alert_push"|"polygon">[]=[];
+        for(;;){
+          const result=await supabaseAdmin.from("saved_searches")
+            .select("id,user_id,name,criteria,last_notified_at,frequency,alert_email,alert_push,polygon")
+            .or("alert_email.eq.true,alert_push.eq.true").order("id").range(searches.length,Math.min(searches.length+499,5000));
+          if(result.error||!result.data)return Response.json({ok:false,error:"Saved searches are unavailable"},{status:503,headers:{"cache-control":"no-store"}});
+          if(!result.data.length)break;
+          searches.push(...result.data);
+          if(searches.length>5000)return Response.json({ok:false,error:"Saved-search batch is too large"},{status:503,headers:{"cache-control":"no-store"}});
         }
-        if ((searches?.length??0)>=1000) return Response.json({ok:false,error:"Saved-search batch requires pagination"},{status:503,headers:{"cache-control":"no-store"}});
         if (!searches?.length) {
           return Response.json({ ok: true, searches: 0, due: 0, inserted: 0, emails_queued: 0 });
         }
@@ -42,7 +43,7 @@ export const Route = createFileRoute("/api/public/hooks/match-saved-searches")({
         let listingErrorMessage: string | null = null;
         let truncated = false;
         const pageSize = 500;
-        for (let page = 0; page < 20; page += 1) {
+        for (;;) {
           const { data: batch, error } = await supabaseAdmin
             .from("listings")
             .select("id, slug, title, price, price_qualifier, city, postcode, listing_type, purpose, bedrooms, bathrooms, receptions, floor_area_sqft, features, epc_rating, tenure, furnished, bills_included, available_from, description, address, is_hmo, created_at, properties(property_type)")
@@ -50,15 +51,15 @@ export const Route = createFileRoute("/api/public/hooks/match-saved-searches")({
             .eq("status", "published")
             .gte("created_at", since)
             .order("created_at", { ascending: true }).order("id")
-            .range(page * pageSize, (page + 1) * pageSize - 1);
+            .range(listings.length,Math.min(listings.length+pageSize-1,10000));
           if (error) {
             listingErrorMessage = error.message;
             break;
           }
           const pageRows = (batch ?? []) as unknown as ListingRow[];
           listings.push(...pageRows);
-          if (pageRows.length < pageSize) break;
-          if (page === 19) truncated = true;
+          if (!pageRows.length) break;
+          if (listings.length>10000) {truncated=true;break;}
         }
 
         if (listingErrorMessage) {
