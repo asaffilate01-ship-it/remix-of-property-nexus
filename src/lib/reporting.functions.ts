@@ -121,7 +121,7 @@ export const fetchMaintenanceExpenditure=createServerFn({method:"GET"})
     ]);
     const report=maintenanceExpenditure([...completed,...active],data.month,asAt);
     const ids=report.contractors.flatMap(row=>row.contactId?[row.contactId]:[]);
-    const contacts=[];
+    const contacts:{id:string;full_name:string;company_name:string|null}[]=[];
     for(let index=0;index<ids.length;index+=50){
       const group=await collectPages((from,to)=>db.from("contacts").select("id,full_name,company_name").eq("agency_id",id)
         .in("id",ids.slice(index,index+50)).order("id").range(from,to));
