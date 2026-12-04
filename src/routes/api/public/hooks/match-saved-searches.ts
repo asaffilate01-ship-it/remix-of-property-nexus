@@ -1,57 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { canAlertForCriteria, savedSearchMatches } from "@/lib/saved-search-matching";
 import { authorizeCronRequest } from "@/lib/security.server";
 
 // Scheduled worker: records newly published matches and queues a frequency-gated
 // email digest. Web Push remains disabled until subscription/VAPID support exists.
 
-type Criteria = {
-  category?: "all" | "sale" | "rent" | "hmo" | "commercial";
-  city?: string;
-  postcode?: string;
-  property_type?: string;
-  min_price?: number;
-  max_price?: number;
-  beds?: number;
-  baths?: number;
-};
-
-type ListingRow = {
-  id: string;
-  slug: string;
-  title: string;
-  price: number;
-  city: string;
-  postcode: string;
-  listing_type: string;
-  purpose: string;
-  bedrooms: number | null;
-  bathrooms: number | null;
-  is_hmo: boolean;
-  created_at: string;
-  properties: { property_type?: string } | Array<{ property_type?: string }> | null;
-};
-
-function matches(listing: Record<string, unknown>, criteria: Criteria): boolean {
-  if (criteria.category && criteria.category !== "all") {
-    if (criteria.category === "sale" && listing.purpose !== "sale") return false;
-    if (criteria.category === "rent" && listing.purpose !== "rent") return false;
-    if (criteria.category === "hmo" && !listing.is_hmo) return false;
-    if (criteria.category === "commercial" && listing.listing_type !== "commercial") return false;
-  }
-  if (criteria.city && (listing.city ?? "").toString().toLowerCase() !== criteria.city.toLowerCase()) return false;
-  if (criteria.postcode && !(listing.postcode ?? "").toString().toUpperCase().startsWith(criteria.postcode.toUpperCase().slice(0, 3))) return false;
-  if (criteria.property_type && criteria.property_type !== "any") {
-    const relation = listing.properties as { property_type?: string } | Array<{ property_type?: string }> | null;
-    const propertyType = Array.isArray(relation) ? relation[0]?.property_type : relation?.property_type;
-    if (propertyType && propertyType !== criteria.property_type) return false;
-  }
-  const price = Number(listing.price ?? 0);
-  if (criteria.min_price && price < criteria.min_price) return false;
-  if (criteria.max_price && price > criteria.max_price) return false;
-  if (criteria.beds && Number(listing.bedrooms ?? 0) < criteria.beds) return false;
-  if (criteria.baths && Number(listing.bathrooms ?? 0) < criteria.baths) return false;
-  return true;
-}
+type Criteria=Record<string,unknown>;
+type ListingRow={id:string;slug:string;title:string;price:number|null;price_qualifier:string|null;city:string|null;created_at:string}&Record<string,unknown>;
 
 export function savedSearchIsDue(frequency: string, lastNotifiedAt: string | null, now = Date.now()): boolean {
   if (!lastNotifiedAt || frequency === "instant") return true;
@@ -69,13 +24,15 @@ export const Route = createFileRoute("/api/public/hooks/match-saved-searches")({
         if (unauthorized) return unauthorized;
 
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-        const { data: searches, error: searchError } = await supabaseAdmin
-          .from("saved_searches")
-          .select("id, user_id, name, criteria, last_notified_at, frequency, alert_email, alert_push");
-
-        if (searchError) {
-          console.error("Saved-search worker could not load searches", searchError.message);
-          return Response.json({ ok: false, error: "Saved searches are unavailable" }, { status: 500 });
+        const searches: Pick<import("@/integrations/supabase/types").Database["public"]["Tables"]["saved_searches"]["Row"],"id"|"user_id"|"name"|"criteria"|"last_notified_at"|"frequency"|"alert_email"|"alert_push"|"polygon">[]=[];
+        for(;;){
+          const result=await supabaseAdmin.from("saved_searches")
+            .select("id,user_id,name,criteria,last_notified_at,frequency,alert_email,alert_push,polygon")
+            .or("alert_email.eq.true,alert_push.eq.true").order("id").range(searches.length,Math.min(searches.length+499,5000));
+          if(result.error||!result.data)return Response.json({ok:false,error:"Saved searches are unavailable"},{status:503,headers:{"cache-control":"no-store"}});
+          if(!result.data.length)break;
+          searches.push(...result.data);
+          if(searches.length>5000)return Response.json({ok:false,error:"Saved-search batch is too large"},{status:503,headers:{"cache-control":"no-store"}});
         }
         if (!searches?.length) {
           return Response.json({ ok: true, searches: 0, due: 0, inserted: 0, emails_queued: 0 });
@@ -86,23 +43,23 @@ export const Route = createFileRoute("/api/public/hooks/match-saved-searches")({
         let listingErrorMessage: string | null = null;
         let truncated = false;
         const pageSize = 500;
-        for (let page = 0; page < 20; page += 1) {
+        for (;;) {
           const { data: batch, error } = await supabaseAdmin
             .from("listings")
-            .select("id, slug, title, price, city, postcode, listing_type, purpose, bedrooms, bathrooms, is_hmo, created_at, properties(property_type)")
+            .select("id, slug, title, price, price_qualifier, city, postcode, listing_type, purpose, bedrooms, bathrooms, receptions, floor_area_sqft, features, epc_rating, tenure, furnished, bills_included, available_from, description, address, is_hmo, created_at, properties(property_type)")
             .eq("marketplace_publish", true)
             .eq("status", "published")
             .gte("created_at", since)
-            .order("created_at", { ascending: true })
-            .range(page * pageSize, (page + 1) * pageSize - 1);
+            .order("created_at", { ascending: true }).order("id")
+            .range(listings.length,Math.min(listings.length+pageSize-1,10000));
           if (error) {
             listingErrorMessage = error.message;
             break;
           }
           const pageRows = (batch ?? []) as unknown as ListingRow[];
           listings.push(...pageRows);
-          if (pageRows.length < pageSize) break;
-          if (page === 19) truncated = true;
+          if (!pageRows.length) break;
+          if (listings.length>10000) {truncated=true;break;}
         }
 
         if (listingErrorMessage) {
@@ -121,9 +78,13 @@ export const Route = createFileRoute("/api/public/hooks/match-saved-searches")({
         let emailsQueued = 0;
         let emailFailures = 0;
         let pushSkipped = 0;
+        let unsupportedSkipped=0;
+        let writeFailures=0;
         const userEmailCache = new Map<string, string | null>();
 
         for (const search of searches) {
+          if(!search.alert_email&&!search.alert_push)continue;
+          if(search.polygon||!canAlertForCriteria(search.criteria??{})){unsupportedSkipped++;continue;}
           if (!savedSearchIsDue(search.frequency, search.last_notified_at, now.getTime())) continue;
           due += 1;
 
@@ -131,7 +92,7 @@ export const Route = createFileRoute("/api/public/hooks/match-saved-searches")({
           const criteria = (search.criteria ?? {}) as Criteria;
           const found = listings.filter((listing) =>
             (listing.created_at ?? "") > watermark
-            && matches(listing as unknown as Record<string, unknown>, criteria));
+            && savedSearchMatches(listing,criteria));
           if (!found.length) continue;
 
           const matchRows = found.map((listing) => ({
@@ -148,6 +109,7 @@ export const Route = createFileRoute("/api/public/hooks/match-saved-searches")({
             });
           if (matchError) {
             console.error("Saved-search worker could not record matches", { searchId: search.id, error: matchError.message });
+            writeFailures++;
             continue;
           }
           inserted += count ?? matchRows.length;
@@ -162,6 +124,7 @@ export const Route = createFileRoute("/api/public/hooks/match-saved-searches")({
             if (!email) {
               console.error("Saved-search email recipient unavailable", { searchId: search.id });
               emailFailures += 1;
+              canAdvanceWatermark=false;
             } else {
               const newest = found[found.length - 1];
               const { error: queueError } = await supabaseAdmin.rpc("enqueue_email", {
@@ -174,7 +137,7 @@ export const Route = createFileRoute("/api/public/hooks/match-saved-searches")({
                   listings: found.slice(0, 20).map((listing) => ({
                     title: listing.title,
                     city: listing.city,
-                    price: listing.price,
+                    price: listing.price_qualifier==="poa"?null:listing.price,
                     path: `/marketplace/${encodeURIComponent(listing.slug)}`,
                   })),
                 },
@@ -189,19 +152,17 @@ export const Route = createFileRoute("/api/public/hooks/match-saved-searches")({
               }
             }
           }
-          if (search.alert_push) pushSkipped += 1;
+          if (search.alert_push) {pushSkipped += 1;if(!search.alert_email)canAdvanceWatermark=false;}
 
           if (canAdvanceWatermark) {
-            await supabaseAdmin
-              .from("saved_searches")
-              .update({ last_notified_at: notifiedAt })
-              .eq("id", search.id);
+            const updated=await supabaseAdmin.from("saved_searches").update({last_notified_at:notifiedAt}).eq("id",search.id).eq("user_id",search.user_id).select("id").maybeSingle();
+            if(updated.error||!updated.data)writeFailures++;
           }
         }
 
         return Response.json(
           {
-            ok: emailFailures === 0,
+            ok: emailFailures === 0 && writeFailures===0,
             searches: searches.length,
             due,
             candidates: listings.length,
@@ -209,8 +170,10 @@ export const Route = createFileRoute("/api/public/hooks/match-saved-searches")({
             emails_queued: emailsQueued,
             email_failures: emailFailures,
             push_skipped: pushSkipped,
+            unsupported_skipped:unsupportedSkipped,
+            write_failures:writeFailures,
           },
-          { status: emailFailures > 0 ? 207 : 200, headers: { "cache-control": "no-store" } },
+          { status: emailFailures > 0 || writeFailures>0 ? 207 : 200, headers: { "cache-control": "no-store" } },
         );
       },
     },

@@ -12,25 +12,25 @@ const propertyTypeSchema = z.enum(["house", "flat", "bungalow", "studio", "room"
 async function geocodeUK(q: string): Promise<{ lat: number; lng: number; label: string } | null> {
   const trimmed = q.trim();
   if (!trimmed) return null;
-  const looksLikePostcode = /^[A-Z]{1,2}\d[A-Z\d]?( ?\d[A-Z]{2})?$/i.test(trimmed);
+  const looksLikePostcode = /^(?:GIR\s?0AA|[A-Z]{1,2}\d[A-Z\d]?(?:\s?\d[A-Z]{2})?)$/i.test(trimmed);
   try {
     if (looksLikePostcode) {
       const compact = trimmed.replace(/\s+/g, "").toUpperCase();
       // Full postcode lookup
-      let r = await fetch(`https://api.postcodes.io/postcodes/${encodeURIComponent(compact)}`);
+      let r = await fetch(`https://api.postcodes.io/postcodes/${encodeURIComponent(compact)}`,{signal:AbortSignal.timeout(3000)});
       if (r.ok) {
         const j = await r.json();
         if (j?.result) return { lat: j.result.latitude, lng: j.result.longitude, label: j.result.postcode };
       }
       // Outcode fallback (e.g. "N1", "SW1A")
-      r = await fetch(`https://api.postcodes.io/outcodes/${encodeURIComponent(compact)}`);
+      r = await fetch(`https://api.postcodes.io/outcodes/${encodeURIComponent(compact)}`,{signal:AbortSignal.timeout(3000)});
       if (r.ok) {
         const j = await r.json();
         if (j?.result) return { lat: j.result.latitude, lng: j.result.longitude, label: j.result.outcode };
       }
     }
     // Town / city lookup
-    const r = await fetch(`https://api.postcodes.io/places?q=${encodeURIComponent(trimmed)}&limit=1`);
+    const r = await fetch(`https://api.postcodes.io/places?q=${encodeURIComponent(trimmed)}&limit=1`,{signal:AbortSignal.timeout(3000)});
     if (r.ok) {
       const j = await r.json();
       if (j?.result?.[0]) return { lat: j.result[0].latitude, lng: j.result[0].longitude, label: j.result[0].name_1 };
@@ -75,6 +75,7 @@ function getRoomRents(rooms: unknown): number[] {
 }
 
 function withDisplayPrice<T extends { is_hmo?: boolean | null; price: number | null; price_qualifier?: string | null; rooms?: unknown }>(listing: T): T {
+  if (listing.price_qualifier === "poa") return { ...listing, price: null };
   if (!listing.is_hmo || listing.price != null) return listing;
   const roomRents = getRoomRents(listing.rooms);
   if (!roomRents.length) return listing;
@@ -136,8 +137,8 @@ export const fetchListings = createServerFn({ method: "GET" })
     features: z.array(z.string().trim().min(1).max(80)).max(20).optional(),
     epc_min: z.enum(["A", "B", "C", "D", "E"]).optional(),
     tenure: z.enum(["freehold", "leasehold", "share_of_freehold"]).optional(),
-    min_price: z.number().optional(),
-    max_price: z.number().optional(),
+    min_price: z.number().finite().min(0).max(100_000_000).optional(),
+    max_price: z.number().finite().min(0).max(100_000_000).optional(),
     beds: z.number().optional(),
     baths: z.number().optional(),
     receptions: z.number().optional(),
@@ -155,15 +156,16 @@ export const fetchListings = createServerFn({ method: "GET" })
       .min(3)
       .max(500)
       .optional(),
-  }).optional())
+  }).refine(v=>v.min_price===undefined||v.max_price===undefined||v.min_price<=v.max_price,"Minimum price exceeds maximum price").optional())
   .handler(async ({ data }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
     // Resolve search centroid from postcode or town
     let centroid: { lat: number; lng: number; label: string } | null = null;
     const radius = data?.radius_miles ?? 0;
-    if (data?.postcode) centroid = await geocodeUK(data.postcode);
+    if (data?.postcode && radius > 0) centroid = await geocodeUK(data.postcode);
     else if (data?.city && radius > 0) centroid = await geocodeUK(data.city);
+    if (radius>0&&(data?.postcode||data?.city)&&!centroid)throw new Error("Unable to resolve this location. Try without a radius.");
 
     let query = supabaseAdmin.from("listings")
       .select("id, slug, title, listing_type, purpose, price, price_qualifier, currency, bedrooms, bathrooms, receptions, city, postcode, latitude, longitude, cover_image, is_hmo, features, epc_rating, tenure, floor_area_sqft, status, agency_id, created_at, view_count, verified, photos_verified, last_verified_at, rooms, properties(property_type)")
@@ -178,14 +180,25 @@ export const fetchListings = createServerFn({ method: "GET" })
     else if (cat === "commercial") query = query.eq("properties.property_type", "commercial");
 
     if (data?.property_type && data.property_type !== "any") query = query.eq("properties.property_type", data.property_type);
-    if (data?.city && !centroid) query = query.ilike("city", `%${data.city}%`);
-    if (data?.postcode && !centroid) query = query.ilike("postcode", `${data.postcode.trim()}%`);
+    if (data?.city && !centroid) query = query.ilike("city", `%${literalMarketplaceTerm(data.city)}%`);
+    if (data?.postcode && !centroid) {
+      const compact=data.postcode.replace(/\s+/g,"").toUpperCase();
+      if(!/^(?:GIR0AA|[A-Z]{1,2}\d[A-Z\d]?(?:\d[A-Z]{2})?)$/.test(compact))throw new Error("Enter a valid postcode or district.");
+      if(/\d[A-Z]{2}$/.test(compact)){
+        const spaced=compact.slice(0,-3)+" "+compact.slice(-3);
+        query=query.or(`postcode.ilike.${spaced},postcode.ilike.${compact}`);
+      }else{
+        // Match a district boundary, not a prefix: LU1 is not LU10.
+        query=query.ilike("postcode",`${compact} %`);
+      }
+    }
     if (data?.q) {
       const term = literalMarketplaceTerm(data.q);
       query = query.or(`title.ilike.%${term}%,description.ilike.%${term}%,postcode.ilike.%${term}%,address.ilike.%${term}%`);
     }
-    if (data?.min_price) query = query.gte("price", data.min_price);
-    if (data?.max_price) query = query.lte("price", data.max_price);
+    if (data?.min_price!==undefined) query = query.gte("price", data.min_price);
+    if (data?.max_price!==undefined) query = query.lte("price", data.max_price);
+    if(data?.min_price!==undefined||data?.max_price!==undefined)query=query.or("price_qualifier.is.null,price_qualifier.neq.poa");
     if (data?.beds) query = query.gte("bedrooms", data.beds);
     if (data?.baths) query = query.gte("bathrooms", data.baths);
     if (data?.receptions) query = query.gte("receptions", data.receptions);
@@ -206,11 +219,16 @@ export const fetchListings = createServerFn({ method: "GET" })
     else if (sort === "price_desc") query = query.order("price", { ascending: false, nullsFirst: false });
     else if (sort === "beds_desc") query = query.order("bedrooms", { ascending: false, nullsFirst: false });
 
+    if(data?.bbox){const b=data.bbox;query=query.gte("latitude",b.south).lte("latitude",b.north);if(b.west<=b.east)query=query.gte("longitude",b.west).lte("longitude",b.east);}
+    if(data?.polygon?.length){const lats=data.polygon.map(p=>p.lat),lngs=data.polygon.map(p=>p.lng);query=query.gte("latitude",Math.min(...lats)).lte("latitude",Math.max(...lats)).gte("longitude",Math.min(...lngs)).lte("longitude",Math.max(...lngs));}
+    if(centroid&&radius>0){const latPad=radius/68,cos=Math.max(.05,Math.cos(centroid.lat*Math.PI/180)),lngPad=radius/(68*cos);query=query.gte("latitude",centroid.lat-latPad).lte("latitude",centroid.lat+latPad).gte("longitude",centroid.lng-lngPad).lte("longitude",centroid.lng+lngPad);}
+    query=query.order("id");
     const { data: rows, error } = await query;
     if (error) throw new Error(error.message);
     let listings = rows ?? [];
 
     // Match confirmed amenities exactly; "no parking" is not parking.
+    if(cat==="commercial"||(data?.property_type&&data.property_type!=="any")) listings=listings.filter(l=>l.properties?.property_type===(cat==="commercial"?"commercial":data?.property_type));
     if (data?.features && data.features.length > 0) {
       const required = data.features;
       listings = listings.filter(l => hasMarketplaceFeatures(l.features, required));
@@ -266,7 +284,7 @@ export const fetchListings = createServerFn({ method: "GET" })
       }),
     );
 
-    return { listings: hydrated, centroid: resolvedCentroid };
+    return { listings: hydrated, centroid: resolvedCentroid, limited: (rows?.length??0)>=(centroid&&radius?500:120)||withDistance.length>120 };
   });
 
 export const fetchMarketplaceMeta = createServerFn({ method: "GET" }).handler(async () => {
@@ -309,6 +327,29 @@ export const fetchMarketplaceMeta = createServerFn({ method: "GET" }).handler(as
     topCities,
   };
 });
+
+// Compare only current public listings; do not fetch private records, room data or contact details.
+export const fetchComparisonListings = createServerFn({ method: "GET" })
+  .validator(z.object({
+    ids: z.array(z.string().uuid()).min(1).max(3),
+  }).strict())
+  .handler(async ({ data }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const ids = [...new Set(data.ids)];
+    const { data: rows, error } = await supabaseAdmin.from("listings")
+      .select("id,slug,title,listing_type,purpose,price,price_qualifier,currency,bedrooms,bathrooms,city,cover_image,is_hmo,epc_rating,tenure,floor_area_sqft,bills_included,furnished,status")
+      .in("id", ids)
+      .eq("marketplace_publish", true)
+      .in("status", ["published", "under_offer", "let_agreed"]);
+    if (error || !rows) throw new Error("Unable to verify selected listings.");
+    const byId = new Map(rows.map(row => [row.id, row]));
+    const listings = await Promise.all(ids.flatMap(id => {
+      const row = byId.get(id);
+      return row ? [async () => ({ ...row, price: row.price_qualifier === "poa" ? null : row.price,
+        cover_image: await signListingPhotoValue(supabaseAdmin, row.cover_image) })] : [];
+    }).map(resolve => resolve()));
+    return { listings, unavailable: ids.filter(id => !byId.has(id)), checkedAt: new Date().toISOString() };
+  });
 
 export const fetchListing = createServerFn({ method: "GET" })
   .validator(z.object({ slug: z.string() }))

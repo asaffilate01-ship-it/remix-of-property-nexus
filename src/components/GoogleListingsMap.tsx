@@ -1,6 +1,7 @@
 /// <reference types="google.maps" />
 import { useEffect, useRef, useState } from "react";
 import { MarkerClusterer, type Marker } from "@googlemaps/markerclusterer";
+import { listingPriceDisplay } from "@/lib/marketplace-presentation";
 import { loadGoogleMaps } from "@/lib/googleMaps";
 
 export type MapBounds = { north: number; south: number; east: number; west: number };
@@ -13,6 +14,7 @@ type Listing = {
   city: string | null;
   price: number | null;
   currency: string;
+  price_qualifier?:string|null;
   latitude?: number | null;
   longitude?: number | null;
   postcode?: string | null;
@@ -61,7 +63,7 @@ export function GoogleListingsMap({
   // --- Map init + markers -------------------------------------------------
   useEffect(() => {
     let cancelled = false;
-    const withGeo = listings.filter((l) => l.latitude != null && l.longitude != null);
+    const withGeo = listings.filter(l=>typeof l.latitude==="number"&&typeof l.longitude==="number"&&Number.isFinite(l.latitude)&&Number.isFinite(l.longitude)&&Math.abs(l.latitude)<=90&&Math.abs(l.longitude)<=180);
     loadGoogleMaps()
       .then(() => {
         if (cancelled || !ref.current || !window.google) return;
@@ -73,7 +75,7 @@ export function GoogleListingsMap({
             streetViewControl: true,
             fullscreenControl: true,
             clickableIcons: false,
-            gestureHandling: "greedy",
+            gestureHandling: "cooperative",
           });
           infoRef.current = new google.maps.InfoWindow();
           mapRef.current.addListener("dragend", () => setMoved(true));
@@ -89,13 +91,14 @@ export function GoogleListingsMap({
         const created: Marker[] = [];
         withGeo.forEach((l) => {
           const pos = { lat: Number(l.latitude), lng: Number(l.longitude) };
+          const price=listingPriceDisplay(l);
           const m = new google.maps.Marker({
             position: pos,
             title: l.title,
             icon: pinIcon(false),
-            label: l.price
+            label: price.amount!==null
               ? {
-                  text: priceShort(l.price, l.currency),
+                  text: priceShort(price.amount, price.currency??""),
                   className: "gabley-pin",
                   color: "#fff",
                   fontSize: "11px",
@@ -104,7 +107,7 @@ export function GoogleListingsMap({
               : undefined,
           });
           m.addListener("click", () => {
-            const html = `<div style="font-family:inherit;max-width:220px"><div style="font-weight:600;font-size:13px;margin-bottom:2px">${escapeHtml(l.title)}</div><div style="font-size:11px;color:#666">${escapeHtml(l.city ?? "")}</div><div style="font-weight:700;color:#0a7d49;margin-top:4px">${l.price ? new Intl.NumberFormat("en-GB", { style: "currency", currency: l.currency || "GBP", maximumFractionDigits: 0 }).format(Number(l.price)) : "POA"}</div><a href="/marketplace/${l.slug}" style="display:inline-block;margin-top:6px;font-size:12px;color:#2563eb">View listing →</a></div>`;
+            const html = `<div style="font-family:inherit;max-width:220px"><div style="font-weight:600;font-size:13px;margin-bottom:2px">${escapeHtml(l.title)}</div><div style="font-size:11px;color:#666">${escapeHtml(l.city ?? "")}</div><div style="font-weight:700;color:#0a7d49;margin-top:4px">${escapeHtml(price.text)}</div><a href="/marketplace/${encodeURIComponent(l.slug)}" style="display:inline-block;margin-top:6px;font-size:12px;color:#2563eb">View listing →</a></div>`;
             infoRef.current!.setContent(html);
             infoRef.current!.open({ anchor: m, map: mapRef.current! });
             markerClickRef.current?.(l);
