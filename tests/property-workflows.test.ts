@@ -289,3 +289,45 @@ test("CSV reports neutralise spreadsheet formulas and quote values without alter
   assert.throws(()=>safeReportCsv(["x"],[[Infinity]]),/Invalid report value/);
   assert.throws(()=>safeReportCsv(["x"],[[1,2]]),/Invalid report row/);
 });
+
+import { validateAutomationAction, runOutcome, needsManualReview, entityLink, SUPPORTED_ACTIONS } from "../src/lib/automation-execution.ts";
+test("automation actions are explicit, bounded and limited to supported entities",()=>{
+  assert.deepEqual(validateAutomationAction("wait","lead",{}),{kind:"wait"});
+  assert.deepEqual(validateAutomationAction("create_alert","lead",{message:"Review enquiry"}),{kind:"create_alert",title:"Review enquiry",body:null,severity:"info"});
+  assert.deepEqual(validateAutomationAction("create_task","tenancy",{title:"Review repair"}),{kind:"create_task",title:"Review repair",description:null,priority:"medium"});
+  assert.throws(()=>validateAutomationAction("create_task","lead",{title:"Review"}),/unsupported_action_for_entity/);
+  assert.throws(()=>validateAutomationAction("create_task","listing",{title:"Review",priority:"normal"}),/invalid_action_configuration/);
+  assert.throws(()=>validateAutomationAction("create_alert","lead",{}),/invalid_action_configuration/);
+  assert.throws(()=>validateAutomationAction("create_alert","lead",{title:"x".repeat(201)}),/invalid_action_configuration/);
+  assert.throws(()=>validateAutomationAction("send_email","listing",{to_email:"a@example.org",body:"Review"}),/unsupported_action_for_entity/);
+  assert.deepEqual(validateAutomationAction("send_email","lead",{to_email:" Person@Example.org ",text:"Review"}),{kind:"send_email",to:"person@example.org",subject:"Notification from Gabley",body:"Review"});
+  assert.throws(()=>validateAutomationAction("send_email","lead",{to_email:"not-an-email",body:"Review"}),/invalid_action_configuration/);
+  for(const action of ["send_sms","add_tag","assign_to","unknown"])assert.throws(()=>validateAutomationAction(action,"lead",{}),/unsupported_action/);
+  assert.throws(()=>validateAutomationAction("webhook","lead",{url:"https://example.org"}),/webhook_not_enabled/);
+  assert.equal(SUPPORTED_ACTIONS.includes("webhook" as never),false);
+  assert.equal(entityLink("tenancy"),"/tenancies");
+});
+test("automation runs do not report success after failed or unacknowledged steps",()=>{
+  assert.equal(runOutcome([]),"running");
+  assert.equal(runOutcome(["done","pending"]),"running");
+  assert.equal(runOutcome(["done","failed","pending"]),"failed");
+  assert.equal(runOutcome(["done","skipped"]),"completed");
+  const now=Date.parse("2026-12-04T20:15:00Z");
+  assert.equal(needsManualReview({status:"pending",executed_at:null},now),false);
+  assert.equal(needsManualReview({status:"pending",executed_at:"2026-12-04T20:14:00Z"},now),false);
+  assert.equal(needsManualReview({status:"pending",executed_at:"2026-12-04T20:13:00Z"},now),true);
+  assert.equal(needsManualReview({status:"pending",executed_at:"invalid"},now),true);
+  assert.equal(needsManualReview({status:"done",executed_at:"2026-12-04T20:10:00Z"},now),false);
+});
+
+import { validateAutomationTrigger, validateAutomationDelay } from "../src/lib/automation-execution.ts";
+test("automation triggers must match implemented event/entity pairs and delays must be bounded",()=>{
+  assert.doesNotThrow(()=>validateAutomationTrigger("manual","deal"));
+  assert.doesNotThrow(()=>validateAutomationTrigger("lead_created","lead"));
+  assert.throws(()=>validateAutomationTrigger("lead_created","tenancy"),/unsupported_trigger/);
+  assert.throws(()=>validateAutomationTrigger("deal_created","deal"),/unsupported_trigger/);
+  for(const amount of [-1,0.5,10001,NaN,Infinity])assert.throws(()=>validateAutomationDelay(amount,"minutes"),/invalid_delay/);
+  assert.throws(()=>validateAutomationDelay(1,"weeks"),/invalid_delay/);
+  assert.doesNotThrow(()=>validateAutomationDelay(0,"minutes"));
+  assert.doesNotThrow(()=>validateAutomationDelay(10000,"days"));
+});
