@@ -48,7 +48,7 @@ export function savedSearchMatches(l:Record<string,unknown>,c:Criteria):boolean 
     if(typeof c.max_price==="number"&&l.price>c.max_price)return false;
   }
   for(const [k,col] of [["beds","bedrooms"],["baths","bathrooms"],["receptions","receptions"],["min_sqft","floor_area_sqft"]] as const){
-    if(typeof c[k]==="number"&&c[k]>0&&(!(typeof l[col]==="number")||Number(l[col])<Number(c[k])))return false;
+    if(typeof c[k]==="number"&&Number(c[k])>0&&(!(typeof l[col]==="number")||Number(l[col])<Number(c[k])))return false;
   }
   if(c.features&&Array.isArray(c.features)&&!hasMarketplaceFeatures(l.features,c.features as string[]))return false;
   if(c.epc_min&&(!["A","B","C","D","E"].includes(String(l.epc_rating))||String(l.epc_rating)>String(c.epc_min)))return false;
