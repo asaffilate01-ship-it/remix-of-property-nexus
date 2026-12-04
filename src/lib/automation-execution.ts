@@ -3,7 +3,7 @@ export type AutomationEntity = typeof AUTOMATION_ENTITIES[number];
 export const ENTITY_TABLES = {
   lead:"leads",listing:"listings",viewing:"viewings",offer:"offers",tenancy:"tenancies",contact:"contacts",deal:"deals",
 } as const;
-export const SUPPORTED_ACTIONS = ["wait","create_alert","create_task","send_email","webhook"] as const;
+export const SUPPORTED_ACTIONS = ["wait","create_alert","create_task","send_email"] as const;
 const LINK_BY_ENTITY: Record<AutomationEntity,string> = {
   lead:"/leads",listing:"/listings",viewing:"/viewings",offer:"/offers",tenancy:"/tenancies",contact:"/contacts",deal:"/pipeline",
 };
@@ -37,11 +37,12 @@ export function validateAutomationAction(action: string, entity: AutomationEntit
       return {kind:"create_task",title:required(cfg.title,200),description:optional(cfg.description,4000),priority} as const;
     }
     case "send_email": {
+      if(entity==="listing")throw new Error("unsupported_action_for_entity");
       const to=required(cfg.to_email,320).toLowerCase();
       if(!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(to))throw new Error("invalid_action_configuration");
       return {kind:"send_email",to,subject:optional(cfg.subject,200)??"Notification from Gabley",body:required(cfg.text??cfg.body,10000)} as const;
     }
-    case "webhook":return {kind:"webhook",url:required(cfg.url,2048),method:cfg.method} as const;
+    case "webhook":throw new Error("webhook_not_enabled");
     default:throw new Error("unsupported_action");
   }
 }
