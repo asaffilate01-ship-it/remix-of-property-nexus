@@ -181,7 +181,7 @@ function MarketplacePage() {
   const meta = useQuery({ queryKey: ["mp-meta"], queryFn: useServerFn(fetchMarketplaceMeta) });
 
   // Detect postcode-ish input vs town name
-  const isPostcode = (v: string) => /^[A-Z]{1,2}\d[A-Z\d]?( ?\d[A-Z]{2})?$/i.test(v.trim());
+  const isPostcode = (v: string) => /^(?:GIR\s?0AA|[A-Z]{1,2}\d[A-Z\d]?(?:\s?\d[A-Z]{2})?)$/i.test(v.trim());
   const submitSearch = () => {
     const v=where.trim();
     const loc=v?(isPostcode(v)?{postcode:v.toUpperCase(),city:undefined}:{city:v,postcode:undefined}):{postcode:undefined,city:undefined,radius:undefined};
@@ -543,6 +543,7 @@ function MarketplacePage() {
                   </button>
                 ))}
               </div>
+              {selected.length>0&&<Button variant="outline" className="min-h-11" disabled={selected.length<2} onClick={()=>setCompareOpen(true)}>Compare ({selected.length})</Button>}
               <FiltersSheet s={s} setSearch={setSearch} category={category} />
               <Select value={sort} onValueChange={(v) => setSearch({ sort: v as SortKey })}>
                 <SelectTrigger aria-label="Sort properties" className="h-11 w-auto min-w-0 px-3 sm:w-[180px]">
