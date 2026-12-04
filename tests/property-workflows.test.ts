@@ -227,3 +227,28 @@ test("publication requires a price or POA and a selected publication channel", (
   assert.equal(listingPublicationError({...listing, qualifier:"poa", price:null}), null);
   assert.equal(listingPublicationError({...listing, status:"draft", price:null}), null);
 });
+
+import { calendarDate, calendarDaysUntil, recordedExpiryStatus, validateRecordedDates, addCalendarMonths } from "../src/lib/expiry-dates.ts";
+test("recorded expiry uses calendar days, including today and the 30-day boundary", () => {
+  const today = "2026-12-02";
+  assert.equal(recordedExpiryStatus("2026-12-01", today), "expired");
+  assert.equal(recordedExpiryStatus("2026-12-02", today), "due_soon");
+  assert.equal(recordedExpiryStatus("2027-01-01", today), "due_soon");
+  assert.equal(recordedExpiryStatus("2027-01-02", today), "valid");
+  assert.equal(recordedExpiryStatus(null, today), "missing");
+  assert.equal(recordedExpiryStatus("2026-02-30", today), "missing");
+  assert.equal(calendarDaysUntil("2026-03-30", "2026-03-28"), 2);
+  assert.equal(calendarDaysUntil("2026-10-26", "2026-10-24"), 2);
+  assert.equal(calendarDate("2024-02-29") !== null, true);
+  assert.equal(calendarDate("2026-02-29"), null);
+  assert.throws(() => calendarDaysUntil("2026-12-02", "not-a-date"), /Invalid/);
+});
+test("certificate dates cannot run backwards and month horizons clamp correctly", () => {
+  assert.doesNotThrow(() => validateRecordedDates("2026-01-01","2026-12-01"));
+  assert.doesNotThrow(() => validateRecordedDates(null,null));
+  assert.throws(() => validateRecordedDates("2026-12-01","2026-11-30"), /precede/);
+  assert.throws(() => validateRecordedDates("2026-02-30",null), /valid calendar/);
+  assert.equal(addCalendarMonths("2026-10-31",4),"2027-02-28");
+  assert.equal(addCalendarMonths("2023-10-31",4),"2024-02-29");
+  assert.equal(addCalendarMonths("2026-12-02",4),"2027-04-02");
+});
