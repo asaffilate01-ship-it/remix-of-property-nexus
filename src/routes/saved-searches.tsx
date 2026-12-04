@@ -9,7 +9,8 @@ import { Badge } from "@/components/ui/badge";
 import { Trash2, Search, Bookmark, MapPin, Cloud } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/use-auth";
-import { listSavedSearches, deleteSavedSearch, saveSearch as saveSearchFn } from "@/lib/saved-searches.functions";
+import { canAlertForCriteria } from "@/lib/saved-search-matching";
+import { listSavedSearches, deleteSavedSearch, updateSavedSearch, saveSearch as saveSearchFn } from "@/lib/saved-searches.functions";
 
 export const Route = createFileRoute("/saved-searches")({
   head: () => ({ meta: [{ title: "Saved property searches | Gabley" }, { name: "description", content: "Save property searches and quickly re-run your favourite filters across devices." }] }),
@@ -25,6 +26,7 @@ type RemoteSaved = {
   alert_push: boolean;
   frequency: "instant" | "daily" | "weekly";
   created_at: string;
+  polygon?:unknown;
 };
 
 function SavedSearchesPage() {
@@ -32,24 +34,34 @@ function SavedSearchesPage() {
   const fetchList = useServerFn(listSavedSearches);
   const remove = useServerFn(deleteSavedSearch);
   const save = useServerFn(saveSearchFn);
+  const update = useServerFn(updateSavedSearch);
 
   const [remote, setRemote] = useState<RemoteSaved[]>([]);
   const [local, setLocal] = useState<LocalSaved[]>([]);
   const [busy, setBusy] = useState(false);
+  const [remoteOwner,setRemoteOwner]=useState<string|null>(null);
+  const [remoteLoading,setRemoteLoading]=useState(false);
+  const [remoteError,setRemoteError]=useState(false);
+  const [reload,setReload]=useState(0);
+  const userId=user?.id??null;
 
   // Load local fallback always (so signed-out users see history)
   useEffect(() => {
     try {
       const raw = JSON.parse(localStorage.getItem("gabley:saved-searches") ?? "[]") as LocalSaved[];
-      setLocal(raw.map((r, i) => ({ ...r, id: r.id ?? String(i), alert: r.alert ?? { email: true, push: false, frequency: "daily" } })));
+      setLocal(raw.map((r, i) => ({ ...r, id: r.id ?? String(i), alert: r.alert ?? { email: false, push: false, frequency: "daily" } })));
     } catch { /* noop */ }
   }, []);
 
   // Load remote when signed in
   useEffect(() => {
-    if (!user) return;
-    fetchList({}).then((r) => setRemote(r.items as RemoteSaved[])).catch(() => {});
-  }, [user, fetchList]);
+    let active=true;
+    setRemote([]);setRemoteOwner(null);setRemoteError(false);
+    if(!userId){setRemoteLoading(false);return;}
+    setRemoteLoading(true);
+    void fetchList({}).then(result=>{if(active){setRemote(result.items as RemoteSaved[]);setRemoteOwner(userId);}}).catch(()=>{if(active)setRemoteError(true);}).finally(()=>{if(active)setRemoteLoading(false);});
+    return()=>{active=false;};
+  }, [userId,reload]);
 
   // One-time migration: push local entries into DB
   const migrateLocal = async () => {
@@ -60,15 +72,14 @@ function SavedSearchesPage() {
         await save({ data: {
           name: it.q || it.city || "Imported search",
           criteria: it.search ?? {},
-          alert_email: it.alert?.email ?? true,
-          alert_push: it.alert?.push ?? false,
+          alert_email: false,
+          alert_push: false,
           frequency: it.alert?.frequency ?? "daily",
         } });
       }
       localStorage.removeItem("gabley:saved-searches");
       setLocal([]);
-      const r = await fetchList({});
-      setRemote(r.items as RemoteSaved[]);
+      setReload(n=>n+1);
       toast.success(`Synced ${local.length} search${local.length === 1 ? "" : "es"} to your account`);
     } catch {
       toast.error("Couldn't sync");
@@ -76,8 +87,9 @@ function SavedSearchesPage() {
   };
 
   const removeRemote = async (id: string) => {
-    setRemote((curr) => curr.filter((it) => it.id !== id));
-    try { await remove({ data: { id } }); toast.success("Removed"); } catch { toast.error("Delete failed"); }
+    if(busy||remoteOwner!==userId)return;
+    setBusy(true);
+    try { await remove({ data: { id } }); toast.success("Removed"); setReload(n=>n+1); } catch { toast.error("Delete failed. The saved search has not been removed from this view."); } finally{setBusy(false);}
   };
 
   const removeLocal = (id: string) => {
@@ -87,8 +99,16 @@ function SavedSearchesPage() {
     toast.success("Removed");
   };
 
-  const items = user ? remote : local;
-  const empty = !loading && items.length === 0;
+  const updateAlert=async(it:RemoteSaved,enabled:boolean,frequency:RemoteSaved["frequency"]=it.frequency)=>{
+    if(busy||remoteOwner!==userId)return;
+    setBusy(true);
+    try{await update({data:{id:it.id,alert_email:enabled,alert_push:false,frequency}});toast.success(enabled?"Email alert settings saved":"Email alerts turned off");setReload(n=>n+1);}
+    catch{toast.error("Alert settings could not be saved.");}
+    finally{setBusy(false);}
+  };
+  const items=user?(remoteOwner===userId?remote:[]):local;
+  const checking=loading||!!userId&&(remoteLoading||remoteOwner!==userId&&!remoteError);
+  const empty = !checking && !remoteError && items.length === 0;
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -118,7 +138,7 @@ function SavedSearchesPage() {
             </Card>
           )}
 
-          {empty ? (
+          {checking?<Card role="status"><CardContent className="p-6">Loading saved searches…</CardContent></Card>:remoteError&&userId?<Card role="alert"><CardContent className="space-y-3 p-6"><p>Unable to verify your saved searches.</p><Button onClick={()=>setReload(n=>n+1)}>Try again</Button></CardContent></Card>:empty ? (
             <Card className="border-dashed">
               <CardContent className="p-10 text-center">
                 <div className="mx-auto h-14 w-14 rounded-2xl bg-muted flex items-center justify-center mb-3"><Search className="h-6 w-6 text-muted-foreground" /></div>
@@ -130,7 +150,7 @@ function SavedSearchesPage() {
           ) : (
             <div className="grid gap-4">
               {user
-                ? remote.map((it) => (
+                ? (remoteOwner===userId?remote:[]).map((it) => (
                     <SavedCard
                       key={it.id}
                       title={it.name || labelFor(it.criteria) || "All listings"}
@@ -139,7 +159,10 @@ function SavedSearchesPage() {
                       when={it.created_at}
                       emailAlert={it.alert_email}
                       frequency={it.frequency}
-                      onRemove={() => removeRemote(it.id)}
+                      onRemove={() => void removeRemote(it.id)}
+                      alertSupported={!it.polygon&&canAlertForCriteria(it.criteria)}
+                      onAlert={(enabled,frequency)=>void updateAlert(it,enabled,frequency)}
+                      busy={busy}
                     />
                   ))
                 : local.map((it) => (
@@ -169,15 +192,18 @@ function SavedCard(props: {
   emailAlert?: boolean;
   frequency?: "instant" | "daily" | "weekly";
   onRemove: () => void;
+  alertSupported?:boolean;
+  busy?:boolean;
+  onAlert?:(enabled:boolean,frequency:"instant"|"daily"|"weekly")=>void;
 }) {
-  const { title, chips, criteria, when, emailAlert, frequency, onRemove } = props;
+  const { title, chips, criteria, when, emailAlert, frequency, onRemove, alertSupported, onAlert, busy } = props;
   return (
     <Card className="border-0 shadow-card">
       <CardContent className="p-5">
-        <div className="flex items-start justify-between gap-3">
+        <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2 mb-2">
-              <span className="font-semibold truncate">{title}</span>
+              <span className="font-semibold break-words">{title}</span>
               {(criteria.city as string) && <span className="inline-flex items-center gap-1 text-sm text-muted-foreground"><MapPin className="h-3.5 w-3.5" />{String(criteria.city)}</span>}
               {emailAlert && <Badge variant="outline" className="capitalize text-[11px]">{frequency === "instant" ? "frequent" : frequency ?? "daily"} email</Badge>}
             </div>
@@ -188,11 +214,12 @@ function SavedCard(props: {
             )}
             <div className="text-[11px] text-muted-foreground mt-2">Saved {new Date(when).toLocaleDateString()}</div>
           </div>
-          <div className="flex gap-1.5 shrink-0">
-            <Button asChild size="sm" variant="outline"><Link to="/marketplace" search={criteria as never}>Re-run</Link></Button>
-            <Button size="icon" variant="ghost" onClick={onRemove}><Trash2 className="h-4 w-4" /></Button>
+          <div className="flex flex-wrap gap-1.5">
+            <Button asChild size="sm" variant="outline" className="min-h-11"><Link to="/marketplace" search={criteria as never}>Re-run</Link></Button>
+            <Button size="icon" variant="ghost" className="h-11 w-11" disabled={busy} aria-label={"Remove "+title} onClick={onRemove}><Trash2 className="h-4 w-4" /></Button>
           </div>
         </div>
+        {onAlert&&<div className="mt-4 space-y-2 border-t pt-3"><p className="text-xs text-muted-foreground">{alertSupported?"Email alerts are optional; actual delivery depends on the configured scheduled worker.":"Email alerts are not available for this map/radius or unsupported search. You can still re-run it."}</p><div className="flex flex-wrap items-center gap-2"><Button size="sm" variant="outline" className="min-h-11" disabled={busy||(!alertSupported&&!emailAlert)} onClick={()=>onAlert(!emailAlert,frequency??"daily")}>{emailAlert?"Turn email alerts off":"Enable email alerts"}</Button>{alertSupported&&emailAlert&&<select aria-label="Email alert frequency" className="min-h-11 rounded-md border bg-background px-3 text-sm" value={frequency??"daily"} disabled={busy} onChange={e=>onAlert(true,e.target.value as "instant"|"daily"|"weekly")}><option value="instant">Frequent</option><option value="daily">Daily</option><option value="weekly">Weekly</option></select>}</div></div>}
       </CardContent>
     </Card>
   );
