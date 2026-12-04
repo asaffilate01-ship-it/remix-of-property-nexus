@@ -10,6 +10,7 @@ export type FeedListing = {
   city: string | null;
   postcode: string | null;
   price: number | null;
+  price_qualifier?:string|null;
   currency: string;
   purpose: string;
   listing_type: string;
@@ -41,7 +42,7 @@ export type FeedChannel = {
 };
 
 const esc = (v: unknown): string =>
-  String(v ?? "")
+  String(v ?? "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g,"")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
@@ -58,7 +59,7 @@ const photoUrls = (l: FeedListing, origin: string): string[] =>
 const isSale = (l: FeedListing) => l.purpose === "sale" || l.listing_type === "sale";
 
 function listingUrl(origin: string, l: FeedListing) {
-  return `${origin.replace(/\/$/, "")}/marketplace/${l.slug}`;
+  return `${origin.replace(/\/$/, "")}/marketplace/${encodeURIComponent(l.slug)}`;
 }
 
 // ---------- Rightmove BLM (Adobe/ADF v3) ----------
@@ -79,7 +80,7 @@ function buildBlm(listings: FeedListing[], channel: FeedChannel, origin: string)
     `EOR : '${EOR}'`,
     `Property Count : ${listings.length}`,
     `Generated Date : ${new Date().toISOString()}`,
-    `Branch ID : ${channel.branch_ref ?? ""}`,
+    `Branch ID : ${String(channel.branch_ref??"").replace(/[\^|\r\n]/g," ")}`,
     "#DEFINITION#",
     cols.join(`${EOF_}`) + EOF_ + EOR,
     "#DATA#",
@@ -114,7 +115,7 @@ function buildBlm(listings: FeedListing[], channel: FeedChannel, origin: string)
       l.updated_at.replace("T", " ").slice(0, 19),
       l.created_at.replace("T", " ").slice(0, 19),
     ];
-    return values.join(EOF_) + EOF_ + EOR;
+    return values.map(clean).join(EOF_) + EOF_ + EOR;
   });
 
   return `${header}\n${rows.join("\n")}\n#END#\n`;
@@ -217,7 +218,8 @@ function buildJson(listings: FeedListing[], origin: string): string {
         title: l.title,
         description: l.description,
         purpose: l.purpose,
-        price: l.price,
+        price: l.price_qualifier==="poa"?null:l.price,
+        price_qualifier:l.price_qualifier??null,
         currency: l.currency,
         address: l.address,
         city: l.city,
@@ -279,103 +281,13 @@ export type PushMode = "publish" | "remove";
  * the listing in that case.
  */
 export async function pushListing(
-  portal: PortalId,
-  channel: FeedChannel,
-  listing: FeedListing,
-  origin: string,
-  mode: PushMode = "publish",
+  _portal: PortalId,
+  _channel: FeedChannel,
+  _listing: FeedListing,
+  _origin: string,
+  _mode: PushMode = "publish",
 ): Promise<PushResult> {
-  const meta = PORTAL_META[portal];
-  if (!meta.supportsPush) {
-    return { delivered: false, detail: `${meta.name} collects the feed on their own schedule — no push API.` };
-  }
-
-  if (portal === "zoopla") {
-    const key = process.env.ZOOPLA_API_KEY;
-    const base = process.env.ZOOPLA_API_URL ?? "https://realtime-listings-api.webservices.zpg.co.uk/live/v2";
-    if (!key) {
-      return { delivered: false, detail: "ZOOPLA_API_KEY is not configured — listing will go out on the next scheduled feed." };
-    }
-    const payload =
-      mode === "remove"
-        ? {
-            branch_reference: channel.branch_ref ?? "",
-            listing_reference: listing.slug,
-            deleted_at: new Date().toISOString(),
-          }
-        : JSON.parse(buildZpgJsonPush(listing, channel, origin));
-    const res = await fetch(`${base}/listing/${mode === "remove" ? "delete" : "update"}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "ZPG-Listing-ETag": listing.updated_at, "X-Api-Key": key },
-      body: JSON.stringify(payload),
-    });
-    const text = await res.text();
-    if (!res.ok) throw new Error(`Zoopla rejected the listing (${res.status}): ${text.slice(0, 300)}`);
-    return { delivered: true, external_ref: listing.slug, detail: `Zoopla accepted the ${mode}.` };
-  }
-
-  if (portal === "rightmove") {
-    const network = channel.network_ref ?? process.env.RIGHTMOVE_NETWORK_ID;
-    const branch = channel.branch_ref;
-    const cert = process.env.RIGHTMOVE_API_KEY;
-    const base = process.env.RIGHTMOVE_API_URL ?? "https://adfapi.rightmove.co.uk/v1/property";
-    if (!cert || !network || !branch) {
-      return {
-        delivered: false,
-        detail: "Rightmove RTDF needs RIGHTMOVE_API_KEY plus network and branch IDs — listing stays on the scheduled feed.",
-      };
-    }
-    const body = {
-      network: { network_id: Number(network) },
-      branch: { branch_id: Number(branch) },
-      property: {
-        agent_ref: listing.id,
-        published: mode === "publish" ? 1 : 0,
-        display_address: [listing.address, listing.city].filter(Boolean).join(", "),
-        postcode1: (listing.postcode ?? "").split(" ")[0],
-        postcode2: (listing.postcode ?? "").split(" ")[1] ?? "",
-        price: listing.price ?? 0,
-        bedrooms: listing.bedrooms ?? 0,
-        bathrooms: listing.bathrooms ?? 0,
-        summary: (listing.description ?? "").slice(0, 300),
-        description: listing.description ?? "",
-        transaction_type_id: isSale(listing) ? 1 : 2,
-        media: photoUrls(listing, origin).slice(0, 20).map((url, i) => ({ media_type: "image", media_url: url, media_order: i })),
-      },
-    };
-    const res = await fetch(`${base}/sendpropertydetails`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${cert}` },
-      body: JSON.stringify(body),
-    });
-    const text = await res.text();
-    if (!res.ok) throw new Error(`Rightmove rejected the listing (${res.status}): ${text.slice(0, 300)}`);
-    return { delivered: true, external_ref: listing.id, detail: `Rightmove accepted the ${mode}.` };
-  }
-
-  return { delivered: false, detail: "No push adapter for this portal." };
-}
-
-function buildZpgJsonPush(l: FeedListing, channel: FeedChannel, origin: string): string {
-  return JSON.stringify({
-    branch_reference: channel.branch_ref ?? "",
-    listing_reference: l.slug,
-    life_cycle_status: l.status === "published" ? "available" : "hidden",
-    channel: isSale(l) ? "sales" : "lettings",
-    property_type: l.property_type_code ?? "flat",
-    detailed_description: [{ heading: l.title, text: l.description ?? "" }],
-    summary_description: (l.description ?? "").slice(0, 400),
-    display_address: [l.address, l.city].filter(Boolean).join(", "),
-    country_code: "GB",
-    postal_code: l.postcode ?? "",
-    ...(isSale(l) ? { pricing: { price: l.price ?? 0, transaction_type: "sale" } } : { pricing: { rent: l.price ?? 0, rent_frequency: "per_month", transaction_type: "rent" } }),
-    num_bedrooms: l.bedrooms ?? 0,
-    num_bathrooms: l.bathrooms ?? 0,
-    num_reception_rooms: l.receptions ?? 0,
-    features: toArray(l.features).slice(0, 10),
-    detail_url: listingUrl(origin, l),
-    images: photoUrls(l, origin).slice(0, 20).map((url, i) => ({ url, rank: i + 1 })),
-    ...(l.latitude != null && l.longitude != null ? { coordinates: { latitude: l.latitude, longitude: l.longitude } } : {}),
-    update_date: l.updated_at,
-  });
+  // Global secrets and agency-editable branch references cannot establish a
+  // verified partner account binding. Do not transmit data until that exists.
+  return {delivered:false,detail:"Direct partner API delivery is not verified. Use the scoped feed."};
 }
