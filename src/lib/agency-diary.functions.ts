@@ -57,6 +57,17 @@ export const fetchAgencyDiary=createServerFn({method:"GET"})
      listingOptions,
    };
  });
+type ConflictCandidate={id:string;scheduled_at:string;duration_minutes:number;status:string;agent_user_id:string|null;listing_id:string|null;property_id:string|null};
+async function checkConflict(db:Client,agencyId:string,proposed:ConflictCandidate){
+  const resources=[["agent_user_id",proposed.agent_user_id],["listing_id",proposed.listing_id],["property_id",proposed.property_id]].filter(([,id])=>!!id);
+  if(!resources.length)return false;
+  for(const [,id] of resources)if(!z.string().uuid().safeParse(id).success)throw new Error("Appointment resource requires review.");
+  const end=new Date(Date.parse(proposed.scheduled_at)+proposed.duration_minutes*60000).toISOString();
+  const candidates=await collectPages((from,to)=>db.from("viewings").select("id,scheduled_at,duration_minutes,status,agent_user_id,listing_id,property_id")
+    .eq("agency_id",agencyId).in("status",["pending","confirmed"]).lt("scheduled_at",end)
+    .or(resources.map(([column,id])=>column+".eq."+id).join(",")).order("id").range(from,to));
+  return viewingConflict(proposed,candidates);
+}
 const bookingInput=z.object({
   agencyId:z.string().uuid(),listingId:z.string().uuid(),requestId:z.string().uuid(),
   applicantName:z.string().trim().min(1).max(200),applicantEmail:z.string().trim().email().max(254).nullable(),
@@ -85,9 +96,8 @@ export const bookAgencyViewing=createServerFn({method:"POST"}).middleware([requi
    }
    // Bound the candidate scan to overlapping active appointments. A database
    // exclusion/transaction is still required for cross-client atomic guarantees.
-   const candidates=await collectPages((from,to)=>db.from("viewings").select("id,scheduled_at,duration_minutes,status,agent_user_id,listing_id,property_id").eq("agency_id",data.agencyId).in("status",["pending","confirmed"]).lt("scheduled_at",new Date(Date.parse(data.scheduledAt)+data.duration*60000).toISOString()).order("id").range(from,to));
    const proposed={id:data.requestId,scheduled_at:data.scheduledAt,duration_minutes:data.duration,status:"pending" as const,agent_user_id:userId,listing_id:data.listingId,property_id:listing.data.property_id};
-   if(viewingConflict(proposed,candidates))throw new Error("This viewing overlaps a recorded active appointment for you or the property.");
+   if(await checkConflict(db,data.agencyId,proposed))throw new Error("This viewing overlaps a recorded active appointment for you or the property.");
    const result=await db.from("viewings").insert({...proposed,agency_id:data.agencyId,owner_id:userId,applicant_name:data.applicantName,applicant_email:data.applicantEmail,applicant_phone:data.applicantPhone,notes:data.notes}).select("id").maybeSingle();
    if(result.error||!result.data)throw new Error("Unable to confirm booking. Retry the same request.");
    return {id:result.data.id};
@@ -106,8 +116,7 @@ export const updateAgencyViewing=createServerFn({method:"POST"}).middleware([req
    if(rescheduled){
      validateMaintenanceSchedule(scheduled);viewingDuration(duration);
      if(!["pending","confirmed"].includes(row.status)||data.status!=="pending"||Date.parse(scheduled)<=Date.now())throw new Error("Reschedule an active viewing to a future time with pending confirmation.");
-     const candidates=await collectPages((from,to)=>db.from("viewings").select("id,scheduled_at,duration_minutes,status,agent_user_id,listing_id,property_id").eq("agency_id",data.agencyId).in("status",["pending","confirmed"]).lt("scheduled_at",new Date(Date.parse(scheduled)+duration*60000).toISOString()).order("id").range(from,to));
-     if(viewingConflict({...row,scheduled_at:scheduled,duration_minutes:duration},candidates))throw new Error("This appointment overlaps a recorded active viewing.");
+     if(await checkConflict(db,data.agencyId,{...row,scheduled_at:scheduled,duration_minutes:duration}))throw new Error("This appointment overlaps a recorded active viewing.");
    }
    validateViewingOutcome(row.status,data.status,scheduled,Date.now(),data.feedback);
    if(!rescheduled&&data.status===row.status&&data.feedback===row.feedback&&data.notes===row.notes)return {changed:false};
