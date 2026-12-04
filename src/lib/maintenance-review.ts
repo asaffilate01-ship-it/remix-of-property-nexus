@@ -93,3 +93,33 @@ export function maintenancePlanningPatch(current:{status:string;scheduled_for:st
   }
   return patch;
 }
+
+/** Local appointment editor displays the actual device timezone. */
+export function appointmentInputValue(value:string|null):string {
+  if(!value)return "";
+  const date=new Date(value);
+  if(!Number.isFinite(date.getTime()))return "";
+  const two=(n:number)=>String(n).padStart(2,"0");
+  return `${date.getFullYear()}-${two(date.getMonth()+1)}-${two(date.getDate())}T${two(date.getHours())}:${two(date.getMinutes())}`;
+}
+export function parseLocalAppointment(value:string):string|null {
+  if(!value)return null;
+  if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value))throw new Error("Enter a valid appointment.");
+  const d=new Date(value);
+  if(!Number.isFinite(d.getTime())||appointmentInputValue(d.toISOString())!==value)throw new Error("This local appointment time is invalid. Check the date and clock change.");
+  // Reject ambiguous local times during a backward clock change, rather than
+  // silently picking one of two possible instants.
+  for(let offset=15;offset<=180;offset+=15){
+    if(appointmentInputValue(new Date(d.getTime()+offset*60000).toISOString())===value||appointmentInputValue(new Date(d.getTime()-offset*60000).toISOString())===value)throw new Error("This time is ambiguous during a clock change. Select an unambiguous appointment.");
+  }
+  return d.toISOString();
+}
+export function maintenanceReviewLabels(r:ReturnType<typeof maintenanceReview>) {
+  return [
+    ...(r.urgent?["High-priority review"]:[]),
+    ...(r.unassigned?["Unassigned"]:[]),
+    ...(r.pastAppointment?["Recorded appointment passed"]:[]),
+    ...(r.ageing?["Age threshold reached"]:[]),
+    ...(r.invalid?["Check recorded data"]:[]),
+  ];
+}
