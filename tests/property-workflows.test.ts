@@ -421,3 +421,41 @@ test("maintenance variance never treats a missing estimate or missing actual as 
   assert.equal(r.totals.comparableJobs,0);
   assert.equal(r.totals.actualMinor,0);
 });
+
+import { listingPriceDisplay, toggleComparedListing, comparableListingPrices } from "../src/lib/marketplace-presentation.ts";
+import { canAlertForCriteria, savedSearchMatches } from "../src/lib/saved-search-matching.ts";
+test("marketplace prices never disclose explicitly POA or label malformed amounts",()=>{
+  assert.equal(listingPriceDisplay({price:1200,currency:"GBP"}).text,"£1,200");
+  assert.equal(listingPriceDisplay({price:1200.25,currency:"GBP"}).text,"£1,200.25");
+  assert.deepEqual(listingPriceDisplay({price:999999,currency:"GBP",price_qualifier:"poa"}),{text:"POA",amount:null,currency:null,explicitPoa:true});
+  for(const price of [null,0,-1,NaN,Infinity])assert.equal(listingPriceDisplay({price,currency:"GBP"}).amount,null);
+  assert.equal(listingPriceDisplay({price:1200,currency:"invalid"}).amount,null);
+  const sale={price:100,currency:"GBP",listing_type:"sale",purpose:"sale"};
+  assert.equal(comparableListingPrices([sale,{...sale,price:200}]),true);
+  assert.equal(comparableListingPrices([sale,{...sale,currency:"EUR"}]),false);
+  assert.equal(comparableListingPrices([sale,{...sale,price_qualifier:"poa"}]),false);
+  assert.equal(comparableListingPrices([{...sale,listing_type:"rent",purpose:"rent"},{...sale,listing_type:"rent",purpose:"rent"}]),false);
+});
+test("comparison selects at most three unique listings",()=>{
+  assert.deepEqual(toggleComparedListing(["a","b"],"c"),["a","b","c"]);
+  assert.deepEqual(toggleComparedListing(["a","b","c"],"d"),["a","b","c"]);
+  assert.deepEqual(toggleComparedListing(["a","b","c"],"b"),["a","c"]);
+});
+test("saved property alerts respect exact district, recorded filters and supported scope",()=>{
+  const l={purpose:"rent",is_hmo:false,city:"Luton",postcode:"LU1 2AA",price:1200,price_qualifier:null,bedrooms:2,bathrooms:1,receptions:1,floor_area_sqft:800,features:["Parking","Garden"],epc_rating:"C",furnished:"furnished",bills_included:true,available_from:"2026-12-01",title:"Modern flat",description:"Near station",properties:{property_type:"flat"}};
+  const criteria={category:"rent",postcode:"LU1",city:"Luton",max_price:1300,beds:2,baths:1,min_sqft:800,features:["parking"],epc_min:"C",q:"station",property_type:"flat",bills_included:true,available_from:"2026-12-02"};
+  assert.equal(savedSearchMatches(l,criteria),true);
+  assert.equal(savedSearchMatches({...l,postcode:"LU10 2AA"},criteria),false);
+  assert.equal(savedSearchMatches({...l,price_qualifier:"poa"},criteria),false);
+  assert.equal(savedSearchMatches({...l,price:null},criteria),false);
+  assert.equal(savedSearchMatches({...l,features:["No parking"]},criteria),false);
+  assert.equal(savedSearchMatches({...l,properties:null},criteria),false);
+  assert.equal(savedSearchMatches({...l,is_hmo:true},criteria),false);
+  assert.equal(savedSearchMatches({...l,epc_rating:"D"},criteria),false);
+  assert.equal(savedSearchMatches({...l,available_from:"2026-12-03"},criteria),false);
+  assert.equal(savedSearchMatches(l,{...criteria,postcode:"LU12AA"}),true);
+  assert.equal(savedSearchMatches(l,{...criteria,radius:5}),false);
+  assert.equal(canAlertForCriteria({...criteria,polygon:[1,2,3]}),false);
+  assert.equal(canAlertForCriteria({min_price:1300,max_price:1000}),false);
+  assert.equal(canAlertForCriteria({...criteria,features:[""]}),false);
+});
