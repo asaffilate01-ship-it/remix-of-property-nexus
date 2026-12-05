@@ -3,7 +3,7 @@ import { z } from "zod";
 
 /**
  * Natural-language property search. Turns "2 bed flat in Manchester under £1200
- * with parking" into structured marketplace filters using the Lovable AI gateway.
+ * with parking" into structured marketplace filters using the configured server-side AI provider.
  * Public (no auth) but rate limited per IP.
  */
 const inputSchema = z.object({ query: z.string().trim().min(3).max(300) });
@@ -19,16 +19,12 @@ export const aiParseSearch = createServerFn({ method: "POST" })
       await enforceRateLimit("ai_property_search", 20, 600, callerIdentifier(), true);
     } catch { return keywordSearch(data.query); }
 
-    const apiKey = process.env.LOVABLE_API_KEY;
-    if (!apiKey) return keywordSearch(data.query);
+    const { configuredAiProvider, requestAiCompletion } = await import("./ai-provider.server");
+    const provider = configuredAiProvider("search");
+    if (!provider) return keywordSearch(data.query);
 
     try {
-    const res = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
-      method: "POST",
-      signal: AbortSignal.timeout(12_000),
-      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: "google/gemini-2.5-flash",
+    const res = await requestAiCompletion(provider, "search", {
         messages: [
           {
             role: "system",
@@ -70,7 +66,6 @@ export const aiParseSearch = createServerFn({ method: "POST" })
           },
         ],
         tool_choice: { type: "function", function: { name: "apply_filters" } },
-      }),
     });
 
     if (!res.ok) {

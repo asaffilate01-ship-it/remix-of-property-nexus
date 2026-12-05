@@ -516,3 +516,42 @@ test("calendar export uses stable UID, UTC start/end and no participant data",()
   assert.throws(()=>viewingCalendarFile({...row,id:"bad\r\nATTENDEE:evil"}),/active/);
   assert.throws(()=>viewingCalendarFile({...row,duration_minutes:0}),/duration/);
 });
+
+
+import { emptyQuoteDraft,reviewQuoteDraft } from "../src/lib/maintenance-quote-draft.ts";
+import { resolveAiProvider,requestAiCompletion } from "../src/lib/ai-provider.server.ts";
+test("maintenance quotation comparison distinguishes missing costs from explicit zero",()=>{
+  const today="2026-12-05";
+  assert.deepEqual(reviewQuoteDraft(emptyQuoteDraft(),today),{totalMinor:null,expired:false,ready:false,expiryKnown:false});
+  const draft={labour:"100.15",materials:"200.20",other:"0",tax:"60.07",validUntil:"2026-12-05",scopeReviewed:true};
+  assert.deepEqual(reviewQuoteDraft(draft,today),{totalMinor:36042,expired:false,ready:true,expiryKnown:true});
+  assert.equal(reviewQuoteDraft({...draft,scopeReviewed:false},today).ready,false);
+  assert.equal(reviewQuoteDraft({...draft,validUntil:"2026-12-04"},today).ready,false);
+  assert.equal(reviewQuoteDraft({...draft,validUntil:""},today).expiryKnown,false);
+  assert.equal(reviewQuoteDraft({...draft,tax:""},today).totalMinor,null);
+  assert.equal(reviewQuoteDraft({...draft,labour:"0",materials:"0",tax:"0"},today).ready,false);
+  for(const tax of ["-1","2.001","Infinity","1e2"])assert.throws(()=>reviewQuoteDraft({...draft,tax},today),/amount|cost/);
+  assert.throws(()=>reviewQuoteDraft({...draft,validUntil:"2026-02-30"},today),/expiry/);
+  assert.throws(()=>reviewQuoteDraft({...draft,labour:"99999999.99"},today),/cost/);
+});
+test("explicit AI provider routing never falls back across vendors or accepts arbitrary endpoints",async()=>{
+  const legacy=resolveAiProvider({LOVABLE_API_KEY:"fixture"},"search");
+  assert.equal(legacy?.model,"google/gemini-2.5-flash");
+  assert.equal(resolveAiProvider({GABLEY_AI_PROVIDER:"disabled",LOVABLE_API_KEY:"fixture"},"search"),null);
+  assert.equal(resolveAiProvider({GABLEY_AI_PROVIDER:"gemini",LOVABLE_API_KEY:"fixture"},"copy"),null);
+  assert.equal(resolveAiProvider({GABLEY_AI_PROVIDER:"https://example.org",LOVABLE_API_KEY:"fixture"},"copy"),null);
+  assert.equal(resolveAiProvider({GABLEY_AI_PROVIDER:"gemini",GABLEY_GEMINI_API_KEY:"fixture",GABLEY_GEMINI_MODEL:"https://example.org"},"copy"),null);
+  const direct=resolveAiProvider({GABLEY_AI_PROVIDER:"gemini",GABLEY_GEMINI_API_KEY:"fixture",GABLEY_GEMINI_MODEL:"gemini-fixture",LOVABLE_API_KEY:"wrong"},"search");
+  assert.ok(direct);
+  let calls=0;
+  const response=await requestAiCompletion(direct,"search",{messages:[{role:"user",content:"fixture"}]},async(input,init)=>{
+    calls++;
+    assert.equal(input,"https://generativelanguage.googleapis.com/v1beta/openai/chat/completions");
+    assert.equal(init?.redirect,"error");
+    assert.equal(new Headers(init?.headers).get("Authorization"),"Bearer fixture");
+    assert.deepEqual(JSON.parse(String(init?.body)),{messages:[{role:"user",content:"fixture"}],model:"gemini-fixture",max_tokens:1024});
+    return new Response(null,{status:429});
+  });
+  assert.equal(response.status,429);
+  assert.equal(calls,1);
+});
