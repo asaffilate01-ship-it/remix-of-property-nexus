@@ -96,7 +96,7 @@ const FULL: NavigationSection[] = [
       { to: "/leads", label: "Leads", icon: Inbox },
       { to: "/buyers", label: "Buyers", icon: Users },
       { to: "/sellers", label: "Sellers", icon: Handshake },
-      { to: "/viewings", label: "Viewings", icon: CalendarDays },
+      { to: "/viewings", label: "Agency diary", icon: CalendarDays },
       { to: "/pipeline", label: "Lettings pipeline", icon: Kanban },
       { to: "/sales", label: "Sales pipeline", icon: Handshake },
       { to: "/offers", label: "Offers & chains", icon: Gavel },
@@ -235,7 +235,7 @@ const AGENT: NavigationSection[] = [
     items: [
       { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
       { to: "/leads", label: "Leads", icon: Inbox },
-      { to: "/viewings", label: "Viewings", icon: CalendarDays },
+      { to: "/viewings", label: "Agency diary", icon: CalendarDays },
       { to: "/pipeline", label: "Lettings pipeline", icon: Kanban },
       { to: "/sales", label: "Sales pipeline", icon: Handshake },
       { to: "/offers", label: "Offers & chains", icon: Gavel },
@@ -376,7 +376,7 @@ const MOBILE: Partial<Record<AppRole, NavigationItem[]>> = {
     { to: "/dashboard", label: "Home", icon: LayoutDashboard },
     { to: "/leads", label: "Leads", icon: Inbox },
     { to: "/listings", label: "Listings", icon: Building2 },
-    { to: "/pipeline", label: "Pipeline", icon: Gavel },
+    { to: "/viewings", label: "Diary", icon: CalendarDays },
   ],
   landlord: [
     { to: "/portal/landlord", label: "Home", icon: LayoutDashboard },
