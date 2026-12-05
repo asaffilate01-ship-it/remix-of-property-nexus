@@ -59,7 +59,7 @@ function WorkOrderDetail() {
     onSuccess: async (result) => {
       if (result.changed) toast.success("Work order updated");
       await qc.invalidateQueries({ queryKey });
-      await qc.invalidateQueries({ queryKey: ["work-orders"] });
+      await Promise.all([qc.invalidateQueries({ queryKey: ["work-orders"] }), qc.invalidateQueries({ queryKey: ["agency-diary", user.id] }), qc.invalidateQueries({ queryKey: ["maintenance-expenditure", user.id] }), qc.invalidateQueries({ queryKey: ["portfolio-report", user.id] })]);
     },
     onError: async () => {
       toast.error("Unable to update this work order. Refreshing the latest details.");
@@ -132,8 +132,8 @@ function WorkOrderDetail() {
               <div className="flex items-start gap-2">
                 <Home className="h-4 w-4 text-muted-foreground mt-0.5" />
                 <div className="min-w-0">
-                  <p className="text-sm font-medium truncate">{property.title}</p>
-                  <p className="text-xs text-muted-foreground truncate">{property.address}{property.city ? `, ${property.city}` : ""}</p>
+                  <p className="text-sm font-medium break-words">{property.title}</p>
+                  <p className="text-xs text-muted-foreground break-words">{property.address}{property.city ? `, ${property.city}` : ""}</p>
                 </div>
               </div>
               {roleCanAccessPath(role, "/properties") && <Link to="/properties" search={{record:property.id}} className="inline-flex items-center gap-1.5 text-xs text-primary hover:underline">

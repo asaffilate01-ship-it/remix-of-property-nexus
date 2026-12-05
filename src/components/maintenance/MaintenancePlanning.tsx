@@ -7,7 +7,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { updateMaintenancePlanning } from "@/lib/maintenance-coordination.functions";
-import { appointmentInputValue, parseLocalAppointment, parseMaintenanceCost } from "@/lib/maintenance-review";
+import { parseMaintenanceCost } from "@/lib/maintenance-review";
+import { londonViewingInput, parseLondonViewing } from "@/lib/diary-calendar";
+import { MaintenanceQuoteWorksheet } from "@/components/maintenance/MaintenanceQuoteWorksheet";
 import { toast } from "sonner";
 
 type Order={id:string;status:string;updated_at:string;scheduled_for:string|null;estimated_cost:number|null;actual_cost:number|null};
@@ -17,7 +19,7 @@ export function MaintenancePlanning({order,userId,canManage,busy:parentBusy}:{or
   const active=["open","in_progress","on_hold"].includes(order.status);
   const actualEditable=order.status==="completed";
   const editable=canManage&&(active||actualEditable);
-  const originalAppointment=appointmentInputValue(order.scheduled_for);
+  const originalAppointment=order.scheduled_for?londonViewingInput(order.scheduled_for):"";
   const originalEstimate=order.estimated_cost?.toString()??"";
   const originalActual=order.actual_cost?.toString()??"";
   const [editing,setEditing]=useState(false);
@@ -34,7 +36,7 @@ export function MaintenancePlanning({order,userId,canManage,busy:parentBusy}:{or
       const patch:{
         scheduled_for?:string|null;estimated_cost?:number|null;actual_cost?:number|null;
       }={};
-      if(active&&schedule!==originalAppointment)patch.scheduled_for=parseLocalAppointment(schedule);
+      if(active&&schedule!==originalAppointment)patch.scheduled_for=schedule?parseLondonViewing(schedule):null;
       if(active&&estimate!==originalEstimate)patch.estimated_cost=parseMaintenanceCost(estimate);
       if(actualEditable&&actual!==originalActual)patch.actual_cost=parseMaintenanceCost(actual);
       const result=await update({data:{id:order.id,version:order.updated_at,...patch}});
@@ -45,6 +47,8 @@ export function MaintenancePlanning({order,userId,canManage,busy:parentBusy}:{or
         qc.invalidateQueries({queryKey:["maintenance-coordination",userId,order.id]}),
         qc.invalidateQueries({queryKey:["portfolio-report",userId]}),
         qc.invalidateQueries({queryKey:["maintenance-expenditure",userId]}),
+        qc.invalidateQueries({queryKey:["agency-diary",userId]}),
+        qc.invalidateQueries({queryKey:["work-orders"]}),
       ]);
     }catch(e){
       toast.error(e instanceof Error?e.message:"Unable to save planning details.");
@@ -58,8 +62,9 @@ export function MaintenancePlanning({order,userId,canManage,busy:parentBusy}:{or
       <div className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">Estimated cost</p><p className="text-lg font-semibold tabular-nums">{money(order.estimated_cost)}</p></div>
       <div className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">Recorded actual cost</p><p className="text-lg font-semibold tabular-nums">{money(order.actual_cost)}</p></div>
     </div>
+    {active&&editable&&<MaintenanceQuoteWorksheet disabled={busy||parentBusy} onSelect={total=>{setEstimate(total.toFixed(2));setEditing(true);}}/>}
     {editing&&editable&&<div className="space-y-3 border-t pt-4">
-      {active&&<><div className="space-y-1"><Label htmlFor="planning-schedule">Appointment (device local time)</Label><Input id="planning-schedule" type="datetime-local" value={schedule} disabled={busy||parentBusy} onChange={e=>setSchedule(e.target.value)}/><p className="text-xs text-muted-foreground">Time zone: {Intl.DateTimeFormat().resolvedOptions().timeZone}. Clear to remove the appointment. Saving does not notify a contractor.</p></div><div className="space-y-1"><Label htmlFor="planning-estimate">Estimated cost (£)</Label><Input id="planning-estimate" inputMode="decimal" value={estimate} placeholder="Not recorded" maxLength={12} disabled={busy||parentBusy} onChange={e=>setEstimate(e.target.value)}/></div></>}
+      {active&&<><div className="space-y-1"><Label htmlFor="planning-schedule">Appointment (UK time)</Label><Input id="planning-schedule" type="datetime-local" value={schedule} disabled={busy||parentBusy} onChange={e=>setSchedule(e.target.value)}/><p className="text-xs text-muted-foreground">Appointments are entered in Europe/London time, regardless of device location. Clear to remove the appointment. Saving does not notify a contractor.</p></div><div className="space-y-1"><Label htmlFor="planning-estimate">Estimated cost (£)</Label><Input id="planning-estimate" inputMode="decimal" value={estimate} placeholder="Not recorded" maxLength={12} disabled={busy||parentBusy} onChange={e=>setEstimate(e.target.value)}/></div></>}
       {actualEditable&&<div className="space-y-1"><Label htmlFor="planning-actual">Actual completed work cost (£)</Label><Input id="planning-actual" inputMode="decimal" value={actual} placeholder="Not recorded" maxLength={12} disabled={busy||parentBusy} onChange={e=>setActual(e.target.value)}/><p className="text-xs text-muted-foreground">Enter the evidenced amount. This does not record a bank payment or approve an invoice.</p></div>}
       <div className="flex flex-wrap gap-2"><Button className="min-h-11 gap-2" disabled={busy||parentBusy||!changed} onClick={()=>void save()}><Banknote aria-hidden="true" className="h-4 w-4"/>{busy?"Saving…":"Save changes"}</Button><Button variant="outline" className="min-h-11" disabled={busy} onClick={()=>{setSchedule(originalAppointment);setEstimate(originalEstimate);setActual(originalActual);setEditing(false);}}>Cancel</Button></div>
     </div>}
