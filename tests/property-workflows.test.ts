@@ -493,3 +493,26 @@ test("viewing outcomes protect final status and require a started appointment",(
   assert.equal(isInspectionCategory("Routine inspection"),true);
   assert.equal(isInspectionCategory("plumbing"),false);
 });
+
+
+import { londonViewingInput,parseLondonViewing,viewingCalendarFile } from "../src/lib/diary-calendar.ts";
+test("UK diary input is independent of device time and rejects DST ambiguity",()=>{
+  assert.equal(londonViewingInput("2026-07-01T09:30:00Z"),"2026-07-01T10:30");
+  assert.equal(londonViewingInput("2026-12-05T09:30:00Z"),"2026-12-05T09:30");
+  assert.equal(parseLondonViewing("2026-07-01T10:30"),"2026-07-01T09:30:00.000Z");
+  assert.equal(parseLondonViewing("2026-12-05T09:30"),"2026-12-05T09:30:00.000Z");
+  for(const date of ["2026-03-29T01:30","2026-10-25T01:30","2026-02-30T12:00","2026-12-05T24:00",""])assert.throws(()=>parseLondonViewing(date),/appointment time/);
+});
+test("calendar export uses stable UID, UTC start/end and no participant data",()=>{
+  const row={id:"12345678-1234-1234-1234-123456789abc",scheduled_at:"2026-07-01T09:30:00+00:00",duration_minutes:45,status:"pending",updated_at:"2026-06-30T12:00:00Z",applicant_name:"Private person",notes:"Private notes",address:"Private address"};
+  const calendar=viewingCalendarFile(row);
+  assert.ok(calendar.includes("DTSTART:20260701T093000Z\r\nDTEND:20260701T101500Z\r\n"));
+  assert.ok(calendar.includes("UID:"+row.id+"@gabley.invalid"));
+  assert.ok(calendar.includes("STATUS:TENTATIVE\r\nCLASS:PRIVATE\r\n"));
+  assert.ok(calendar.endsWith("END:VCALENDAR\r\n"));
+  assert.ok(!calendar.includes("Private"));
+  assert.ok(viewingCalendarFile({...row,status:"confirmed"}).includes("STATUS:CONFIRMED"));
+  for(const status of ["cancelled","completed","no_show"])assert.throws(()=>viewingCalendarFile({...row,status}),/active/);
+  assert.throws(()=>viewingCalendarFile({...row,id:"bad\r\nATTENDEE:evil"}),/active/);
+  assert.throws(()=>viewingCalendarFile({...row,duration_minutes:0}),/duration/);
+});

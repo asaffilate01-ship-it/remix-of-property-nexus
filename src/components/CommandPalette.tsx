@@ -94,14 +94,15 @@ export function CommandPalette() {
           supabase
             .from("properties")
             .select("id,title,address,city")
-            .ilike("title", pattern)
+            .or(`title.ilike.${pattern},address.ilike.${pattern},city.ilike.${pattern}`)
+            .order("id")
             .limit(4)
             .then(({ data, error }): Hit[] => {
               if (error) throw error;
               return (data ?? []).map((row) => ({
                 id: `property-${row.id}`,
                 label: row.title ?? row.address ?? "Property",
-                description: row.city ?? "Property",
+                description: [row.address, row.city].filter(Boolean).join(", ") || "Property",
                 to: "/properties",
                 search: { record: row.id },
                 icon: Building2,
@@ -198,9 +199,10 @@ export function CommandPalette() {
       }
 
       try {
-        const resultGroups = await Promise.all(searches);
+        const resultGroups = await Promise.allSettled(searches);
         if (sequence !== searchSequence.current) return;
-        setResults({ scope: requestScope, hits: resultGroups.flat() });
+        setResults({ scope: requestScope, hits: resultGroups.flatMap(group => group.status === "fulfilled" ? group.value : []) });
+        setSearchError(resultGroups.some(group => group.status === "rejected"));
       } catch {
         if (sequence !== searchSequence.current) return;
         setResults({ scope: requestScope, hits: [] });
@@ -240,7 +242,7 @@ export function CommandPalette() {
     : roleLoading
     ? "Loading your authorised actions…"
     : searchError
-      ? "Search is temporarily unavailable. Navigation still works below."
+      ? "Some record searches may be unavailable. Available records and navigation still work."
       : query.length < 2
         ? "Start typing to search…"
         : "No authorised results found.";
@@ -253,13 +255,14 @@ export function CommandPalette() {
         onValueChange={value => { searchSequence.current++; setQuery(value); }}
         aria-label="Search authorised workspace records and navigation"
       />
-      <CommandList className="max-h-[min(65dvh,32rem)]" aria-busy={pending}>
-        <CommandEmpty>
+      {(pending || searchError) && <div role="status" className="px-3 py-2 text-xs text-muted-foreground">{pending ? "Searching authorised records…" : "Some record searches failed. Available results are shown; retry by editing your query."}</div>}
+      <CommandList className="max-h-[min(60dvh,30rem)]" aria-busy={pending}>
+        {!hits.length && <CommandEmpty>
           <span className="inline-flex items-center gap-2">
             {searchError && <SearchX className="h-4 w-4" aria-hidden="true" />}
             {emptyMessage}
           </span>
-        </CommandEmpty>
+        </CommandEmpty>}
 
         {query.length < 2 && authorisedRecent.length > 0 && (
           <>
@@ -289,11 +292,11 @@ export function CommandPalette() {
         {hits.length > 0 && (
           <CommandGroup heading="Records">
             {hits.map((hit) => (
-              <CommandItem key={hit.id} onSelect={() => void go(hit)}>
+              <CommandItem key={hit.id} value={hit.id} forceMount onSelect={() => void go(hit)}>
                 <hit.icon className="mr-2 h-4 w-4 opacity-60" aria-hidden="true" />
                 <span className="min-w-0 flex-1 break-words">{hit.label}</span>
                 {hit.description && (
-                  <span className="hidden text-xs capitalize text-muted-foreground sm:block">
+                  <span className="max-w-[45%] break-words text-xs text-muted-foreground">
                     {hit.description}
                   </span>
                 )}
