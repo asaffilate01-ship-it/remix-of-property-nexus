@@ -50,7 +50,6 @@ export function GoogleListingsMap({
   const infoRef = useRef<google.maps.InfoWindow | null>(null);
   const drawingRef = useRef<google.maps.Polyline | null>(null);
   const shapeRef = useRef<google.maps.Polygon | null>(null);
-  const listenersRef = useRef<google.maps.MapsEventListener[]>([]);
   const markerClickRef = useRef(onMarkerClick);
   const hoverRef = useRef(onHoverListing);
   const polygonChangeRef = useRef(onPolygonChange);

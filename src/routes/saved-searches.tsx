@@ -14,7 +14,7 @@ import {isSearchArea} from "@/lib/search-area";
 import { listSavedSearches, deleteSavedSearch, updateSavedSearch, saveSearch as saveSearchFn } from "@/lib/saved-searches.functions";
 
 export const Route = createFileRoute("/saved-searches")({
-  head: () => ({ meta: [{ title: "Saved property searches | Gabley" }, { name: "description", content: "Save property searches and quickly re-run your favourite filters across devices." }] }),
+  head: () => ({ meta: [{ title: "Saved property searches | Gabley" }, {name:"robots",content:"noindex,nofollow"}, { name: "description", content: "Save property searches and quickly re-run your favourite filters across devices." }] }),
   component: SavedSearchesPage,
 });
 

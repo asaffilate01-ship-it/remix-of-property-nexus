@@ -31,9 +31,10 @@ jobs:
           set +e
           npm audit --json > gabley-audit-all.json
           status=$?
-          printf '%s\\n' "$status" > gabley-audit-exit.txt
+          printf '%s\n' "$status" > gabley-audit-exit.txt
           echo "Full dependency audit exit: $status (see JSON artifact; production gate is separate)"
           test -s gabley-audit-all.json
+          node -e 'const report=JSON.parse(require("node:fs").readFileSync("gabley-audit-all.json","utf8")); if(!report.vulnerabilities)throw Error("No audit vulnerability inventory"); for(const [name,v] of Object.entries(report.vulnerabilities)) console.log(JSON.stringify({package:name,severity:v.severity,direct:v.isDirect,range:v.range,fixAvailable:v.fixAvailable}));'
       - name: Upload full dependency audit
         if: always()
         uses: actions/upload-artifact@v7

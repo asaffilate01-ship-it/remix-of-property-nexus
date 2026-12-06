@@ -161,7 +161,7 @@ function MarketplacePage() {
   const [where, setWhere] = useState(s.postcode ?? s.city ?? "");
   const category: Category = s.category ?? "all";
   const sort: SortKey = s.sort ?? "newest";
-  const [view, setView] = useState<"grid" | "map" | "split">("grid");
+  const [view, setView] = useState<"grid" | "map" | "split">(s.map_area?"map":"grid");
   const [wide,setWide]=useState(false);
   const [selected,setSelected]=useState<string[]>([]);
   const [compareOpen,setCompareOpen]=useState(false);
@@ -613,7 +613,7 @@ function MarketplacePage() {
                 </Card>
               ))}
             </div>
-          ) : data?.listings.length ? (
+          ) : data&&(data.listings.length>0||view!=="grid") ? (
             view === "map" ? (
               <div className="container mx-auto">
                 <MapView listings={data.listings} controls={controls} compareFor={compareFor} />
@@ -654,6 +654,7 @@ function SplitView({ listings, controls, compareFor }: { listings: MapListing[];
   return (
     <div className="mx-auto max-w-[1600px] grid lg:grid-cols-[minmax(0,1fr)_minmax(360px,46%)] gap-4">
       <div className="grid grid-cols-1 2xl:grid-cols-2 gap-4 lg:max-h-[calc(100dvh-180px)] lg:overflow-y-auto pr-1">
+        {!listings.length&&<p className="rounded-lg border p-4 text-sm text-muted-foreground">No properties on this results page. Change the map area or refine the filters.</p>}
         {listings.map((l) => (
           <div
             key={l.id}
@@ -1193,7 +1194,8 @@ function MapView({ listings, controls, compareFor }: { listings: MapListing[]; c
         />
       </div>
       <div className="space-y-2 lg:max-h-[600px] lg:overflow-y-auto pr-1">
-        {withGeo.length === 0 && (
+        {!listings.length&&<p className="rounded-lg border p-4 text-sm text-muted-foreground">No properties on this results page. Draw a new area or refine the filters.</p>}
+        {listings.length>0&&withGeo.length === 0 && (
           <Card className="border-dashed">
             <CardContent className="p-4 text-sm text-muted-foreground">
               No precise locations on these listings yet. Agents will see their pins here once

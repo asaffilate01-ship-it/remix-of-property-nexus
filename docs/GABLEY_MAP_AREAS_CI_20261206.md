@@ -13,3 +13,5 @@ Persist a bounded, validated viewport or simple polygon in saved_searches.criter
 
 ## Acceptance and remaining blockers
 Supabase connector still exposes only DISHBEE; Gabley project unavailable. No schema or production data changes. Verify authenticated saved search RLS, worker cron and mail outbox, map provider credentials, opt-in and opt-out races, row caps, edge-boundary and missing-coordinate behavior using isolated fixtures. Verify actual deployment SHA and mobile touch, tablet and desktop layouts, keyboard alternatives, browser history and saved re-run. New UI and worker are source-connected, not certified live. Existing full dependency vulnerabilities, repository security configuration, production payment/reference/portal acceptance, persistent price ledger and approval/invoice schema remain open.
+
+Follow-up review: saved area URLs default to map view; the map remains available with zero matching results, rather than trapping the visitor in an empty grid. Full audit diagnostics print the package/severity/fix inventory in addition to uploading the original JSON, so individual build/development vulnerabilities can be triaged.
