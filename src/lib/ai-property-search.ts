@@ -21,7 +21,7 @@ export type AiSearchFilters = Omit<z.infer<typeof aiFilterSchema>, "summary">;
 export type AiSearchResult = { filters: AiSearchFilters; summary: string; mode: "ai" | "keyword" };
 
 export function keywordSearch(query: string): AiSearchResult {
-  return { filters: { q: query.trim() }, summary: "AI filters unavailable — showing a keyword search instead.", mode: "keyword" };
+  return { filters: { q: query.trim() }, summary: "AI filters unavailable — keyword search is available instead.", mode: "keyword" };
 }
 
 export function parseAiSearchTool(calls: unknown, query: string): AiSearchResult {
@@ -34,7 +34,7 @@ export function parseAiSearchTool(calls: unknown, query: string): AiSearchResult
     const { summary: _ignored, ...filters } = parsed.data;
     if (!Object.keys(filters).length) return keywordSearch(query);
     // Use our own status message, not model-generated claims of results.
-    return { filters, summary: "AI filters applied. Review the selected filters before relying on the results.", mode: "ai" };
+    return { filters, summary: "Review the suggested filters before relying on the results.", mode: "ai" };
   } catch {
     return keywordSearch(query);
   }

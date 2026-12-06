@@ -10,14 +10,13 @@ import { safeExternalUrl } from "@/lib/url-safety";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Textarea } from "@/components/ui/textarea";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
-import { Home, FileText, Wrench, CreditCard, MessageSquare, RefreshCw, ShieldAlert } from "lucide-react";
+import { Home, FileText, Wrench, CreditCard, MessageSquare, RefreshCw } from "lucide-react";
 import { RentCheckoutDialog } from "@/components/RentCheckoutDialog";
 import { PaymentTestModeBanner } from "@/components/PaymentTestModeBanner";
+import {TenantRepairRequest} from "@/components/maintenance/TenantRepairRequest";
 
 export const Route = createFileRoute("/_authenticated/portal/tenant")({
   head: () => ({ meta: [{ title: "Tenant portal — Gabley" }] }),
@@ -45,7 +44,6 @@ function TenantPortal() {
   const [loadingDetails, setLoadingDetails] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
-  const [newIssue, setNewIssue] = useState({ title: "", description: "", priority: "medium" as "low" | "medium" | "high" | "emergency" });
   const [reporting, setReporting] = useState(false);
   const [payingId, setPayingId] = useState<string | null>(null);
 
@@ -139,34 +137,6 @@ function TenantPortal() {
 
   const tenancy = tenancies.find((item) => item.id === selectedId) ?? null;
 
-  const reportIssue = async () => {
-    const title = newIssue.title.trim();
-    if (!tenancy || !userId || !tenancy.agency_id || !title || reporting) return;
-    setReporting(true);
-    try {
-      const { data: auth, error: authError } = await supabase.auth.getUser();
-      if (authError || auth.user?.id !== userId) throw new Error("Your sign-in needs refreshing.");
-      const { error } = await supabase.from("work_orders").insert({
-        agency_id: tenancy.agency_id,
-        property_id: tenancy.property_id,
-        tenancy_id: tenancy.id,
-        title: title.slice(0, 160),
-        description: newIssue.description.trim().slice(0, 2000),
-        priority: newIssue.priority,
-        status: "open",
-        reported_by: userId,
-      });
-      if (error) throw error;
-      toast.success("Repair request submitted");
-      setNewIssue({ title: "", description: "", priority: "medium" });
-      setReload((value) => value + 1);
-    } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : "Unable to submit the request");
-    } finally {
-      setReporting(false);
-    }
-  };
-
   const openDocument = async (id: string) => {
     try {
       const { url } = await signDocument({ data: { id } });
@@ -217,7 +187,7 @@ function TenantPortal() {
       {tenancies.length > 1 && (
         <div className="max-w-lg space-y-2">
           <Label htmlFor="tenancy-select">Tenancy</Label>
-          <Select value={tenancy.id} onValueChange={setSelectedId}>
+          <Select value={tenancy.id} disabled={reporting} onValueChange={setSelectedId}>
             <SelectTrigger id="tenancy-select" aria-label="Choose tenancy">
               <SelectValue placeholder="Choose your tenancy" />
             </SelectTrigger>
@@ -301,34 +271,13 @@ function TenantPortal() {
           <Card>
             <CardHeader><CardTitle className="flex items-center gap-2"><Wrench className="h-4 w-4" aria-hidden="true" /> Repair requests</CardTitle></CardHeader>
             <CardContent className="space-y-4">
-              <p className="flex items-start gap-2 text-xs text-muted-foreground"><ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" /> For an immediate danger such as a fire or gas leak, use the emergency services instead of this form.</p>
-              <div className="space-y-2"><Label htmlFor="repair-title">What needs repairing?</Label>
-                <Input id="repair-title" maxLength={160} value={newIssue.title} onChange={(event) => setNewIssue({ ...newIssue, title: event.target.value })} placeholder="Leaking tap in kitchen" />
-              </div>
-              <div className="space-y-2"><Label htmlFor="repair-detail">Description</Label>
-                <Textarea id="repair-detail" maxLength={2000} value={newIssue.description} onChange={(event) => setNewIssue({ ...newIssue, description: event.target.value })} />
-              </div>
-              <div className="max-w-xs space-y-2"><Label htmlFor="repair-priority">Priority</Label>
-                <Select value={newIssue.priority} onValueChange={(priority) => setNewIssue({ ...newIssue, priority: priority as typeof newIssue.priority })}>
-                  <SelectTrigger id="repair-priority" aria-label="Repair request priority"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="low">Low</SelectItem>
-                    <SelectItem value="medium">Normal</SelectItem>
-                    <SelectItem value="high">High</SelectItem>
-                    <SelectItem value="emergency">Emergency</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              {!tenancy.agency_id && <p role="alert" className="text-sm text-destructive">Ask your letting agent to link your tenancy to the correct agency before submitting a request.</p>}
-              <Button type="button" onClick={() => void reportIssue()} disabled={reporting || !tenancy.agency_id || !newIssue.title.trim()}>
-                {reporting ? "Submitting…" : "Submit repair request"}
-              </Button>
+              <TenantRepairRequest key={userId+":"+tenancy.id} tenancyId={tenancy.id} enabled={!!tenancy.agency_id&&tenancy.status==="active"} onBusyChange={setReporting} onSaved={()=>{toast.success("Repair request recorded. Review the recent requests below.");setReload(value=>value+1);}}/>
               <div className="space-y-2 pt-3">
                 <h3 className="font-semibold text-sm">Recent requests</h3>
                 {detail.workOrders.length === 0 && <p className="text-sm text-muted-foreground">No repair requests reported yet.</p>}
                 {detail.workOrders.map((work) => (
                   <div key={work.id} className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-sm">
-                    <span className="min-w-0 break-words">{work.title}</span><Badge variant="outline">{work.status.replaceAll("_", " ")}</Badge>
+                    <Link to="/work-orders/$id" params={{id:work.id}} className="min-w-0 break-words font-medium text-primary hover:underline">{work.title}</Link><Badge variant="outline">{work.status.replaceAll("_", " ")}</Badge>
                   </div>
                 ))}
                 {detail.workOrders.length === 20 && <p className="text-xs text-muted-foreground">Showing the latest 20 requests.</p>}
