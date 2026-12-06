@@ -72,3 +72,20 @@ test("literal marketplace search strips query grammar and matches actual ameniti
   assert.equal(hasMarketplaceFeatures(["Garden","No parking"], ["Parking"]), false);
   assert.equal(hasMarketplaceFeatures([" Garden ", "PARKING"], ["garden", "parking"]), true);
 });
+
+test("property matching uses exact postcode district boundaries and required recorded features",()=>{
+ const a={...records[0],id:"a",postcode:"LU1 1AA",features:["Garden","Parking"]};
+ const b={...a,id:"b",postcode:"LU10 1AA"};
+ const c={...a,id:"c",features:["Garden","No parking"]};
+ assert.deepEqual(matchPublishedProperties({intent:"sale",postcodePrefix:"LU1",requiredFeatures:["Parking"]},[a,b,c]).map(x=>x.listing.id),["a"]);
+ assert.deepEqual(matchPublishedProperties({intent:"sale",postcodePrefix:"LU1 1AA"},[a,{...a,id:"d",postcode:"LU1 1AB"}]).map(x=>x.listing.id),["a"]);
+ assert.throws(()=>matchPublishedProperties({intent:"sale",postcodePrefix:"invalid"},[a]),/postcode/);
+});
+test("commercial transaction types are separate and POA cannot rank as a numeric price",()=>{
+ const sale:MatchListing={...records[0],id:"c-sale",propertyType:"commercial"};
+ const rent:MatchListing={...sale,id:"c-rent",purpose:"rent",price:1200};
+ assert.deepEqual(matchPublishedProperties({intent:"commercial",commercialPurpose:"sale",maxPriceGBP:350000},[sale,rent]).map(x=>x.listing.id),["c-sale"]);
+ assert.throws(()=>matchPublishedProperties({intent:"commercial",maxPriceGBP:350000},[sale,rent]),/transaction|sale or rent/);
+ assert.equal(matchPublishedProperties({intent:"sale"},[sale]).length,0);
+ assert.equal(matchPublishedProperties({intent:"sale"},[{...records[0],price_qualifier:"poa"}]).length,0);
+});
