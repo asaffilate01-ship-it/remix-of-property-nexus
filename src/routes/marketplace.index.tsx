@@ -413,21 +413,22 @@ function MarketplacePage() {
               </div>
             ) : null}
 
-            {meta.data && (
+            {meta.isError&&<p role="status" className="mt-3 text-xs text-white/90">Marketplace totals are unavailable. You can still try your property search.</p>}
+            {meta.data && !meta.isError && (
               <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs sm:text-sm text-white/90">
                 <div className="inline-flex items-center gap-1.5">
                   <Building2 className="h-4 w-4" /> {meta.data.total.toLocaleString()} listings
                 </div>
                 <div className="inline-flex items-center gap-1.5">
-                  <MapPin className="h-4 w-4" /> {meta.data.cityCount} towns & cities
+                  <MapPin className="h-4 w-4" /> {meta.data.cityCount} towns & cities{meta.data.citySampleLimited?" (sample)":""}
                 </div>
-                <div className="hidden sm:block">{meta.data.agencyCount} verified agencies</div>
+                <div className="hidden sm:block">{meta.data.agencyCount} published agencies</div>
               </div>
             )}
           </div>
         </section>
 
-        {meta.data && meta.data.featured.length > 0 && (
+        {!meta.isError && meta.data && meta.data.featured.length > 0 && (
           <section className="border-b bg-muted/30">
             <div className="container mx-auto px-4 py-4 flex items-center gap-3 overflow-x-auto no-scrollbar">
               <span className="text-[11px] uppercase tracking-wide text-muted-foreground font-semibold shrink-0">
@@ -455,7 +456,7 @@ function MarketplacePage() {
         )}
 
         {/* Popular areas — Bayut-style recommended carousel */}
-        {meta.data &&
+        {!meta.isError && meta.data &&
           meta.data.topCities &&
           meta.data.topCities.length > 0 &&
           !s.city &&

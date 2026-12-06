@@ -1,0 +1,33 @@
+# Gabley public launch, marketplace and operational platform review — 6 December 2026
+
+Baseline: 5e73b3ef3a32aab07dd26867c12229a883958066, PR #42 merged.
+
+## Implemented public release
+- Global HTML shared-password middleware removed. Canonical homepage at /; /home redirects permanently and /unlock redirects to / without trusting legacy next query. No changes to authenticated beforeLoad, role checks, MFA, RLS, subscription checks, cron or visit/sign capability validation. No preview password required to navigate public pages. Unused gate functions and session helpers are retired.
+- Public homepage combines strongest existing promo content (interactive portfolio and statement examples, current plan definitions, role journeys) with marketplace location/radius search, category choices and explicit AI filter review before navigating to existing marketplace route. Uses real existing routes, no fake property inventory, testimonial, partner certification, adoption metrics or app-store claims.
+- Responsive branded shared public navigation: compact header, clear sign-in and role registration, mobile sheet, homepage quick tabs, responsive search and content. Role selection pre-fills existing self-service signup; not an authorization grant. Current authenticated dashboards and subscription access checks preserved.
+- Marketplace metadata fails closed on query error instead of showing zero totals; published agency counts not called verified; sampled town count labelled. Lead, contact, valuation and offer submission rate-limit checks fail closed. Legacy public property result candidate caps remain; do not claim exhaustive results.
+- Production smoke now requests HTML (the old gate checked the Accept header), asserts 200 on essential public routes, checks /home and /unlock redirect to root, and verifies protected dashboard redirects to auth or returns protected HTML. Existing release/security checks retained. Smoke regression tests included in quality command.
+
+## UK competitor gap matrix (vendor documentation, not independent exhaustive feature tests)
+| Competitor | Relevant strengths | Gabley implementation / next |
+| --- | --- | --- |
+| [Rightmove Draw a Search](https://faq.rightmove.co.uk/support/solutions/articles/7000048757-how-to-use-draw-a-search) | Drawn area and saved alerts across devices | Existing map and saved search; next geometric alert matching, full filtered pagination, price-change history. |
+| [Zoopla Map view](https://help.zoopla.co.uk/hc/en-gb/articles/360006033758-How-can-I-search-for-properties-using-Map-view) | Mobile maps, saved properties, nearby results | Existing map/list/compare; improve map/list selection and area/price data fidelity. |
+| [OnTheMarket](https://www.onthemarket.com/) | Guided search, keywords, travel-time search, alerts and valuations | New public search and reviewed AI filters; add commute travel-time search only with real licensed routing data. |
+| [OpenRent](https://help.openrent.co.uk/hc/en-gb/articles/360003417718-Guide-to-OpenRent) | Advertising, tenancy creation, referencing, deposit and rent collection | Existing listing, lead, tenancy, reference and payment handlers; complete end-to-end verified landlord onboarding. |
+| [Landlord Studio](https://www.landlordstudio.com/uk/pricing) | AI bookkeeping, bank rules, receipt scans, accounting and MTD | Existing statement import, allocation and reports; next actual receipt ledger, accounting exports, vetted MTD integration (not compliance claim). |
+| [Arthur](https://www.arthuronline.co.uk/support/our-apps) | Dedicated stakeholder apps, quote approval and accounting | Existing role workspaces, visit evidence; next persistent approvals and role-safe communications. |
+| [Fixflo](https://www.fixflo.com/support/contractor-app) | Multi-agency jobs, quotes, invoices, comments and push | Existing assignments, manual worksheet, private visits, evidence review; next transactional quote revisions, approvals, award and invoice ledger. |
+| Reapit / Street / Alto / Goodlord | CRM, diary, client accounting and tenancy workflows | Verify existing agency pipeline, referencing/e-sign and provider receipt workflows, then add missing structured integrations. |
+
+## AI / repositories
+Existing AI adapter supports legacy gateway, direct Gemini, direct OpenAI and disabled configuration. New home AI entry uses existing rate-limited validated parser, never writes data or sends credentials. No live model requests made. [MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk) v2, [authorization](https://github.com/modelcontextprotocol/typescript-sdk/blob/main/docs/serving/authorization.md), [Playwright MCP](https://github.com/microsoft/playwright-mcp), [Vercel AI SDK](https://github.com/vercel/ai): use scoped read-only tools, explicit OAuth audience and per-tool scopes; never expose bearer links or credentials. Proposed actions must have human approval, immutable record version, audit and idempotency. No new MCP endpoint or autonomous actions enabled. Browser QA via isolated test roles and approved fixture data only.
+
+## Production acceptance
+- Gabley project klroruhutndtvxsapvcb was unavailable in connected Supabase account during earlier releases. Do not change unrelated project. Source improvements do not establish live RLS, private bucket security, provider readiness or deployed SHA. Verify public endpoint publication predicates and rate-limit RPC before launch; do not weaken auth, RLS or billing.
+- GitHub Dependency Graph Forbidden issue remains repository setting/permission blocker. Keep security review enabled. Test no-password /, /marketplace, /auth, business, sale/rent and area pages, old /home and /unlock, signed-out protected navigation, signup role and invitation, all customer roles, cross-agency direct API and storage denial. Test anonymous listing/enquiry/offer flows with authorized fixtures, opt-in search notifications, provider failure, no PII in AI input.
+- 320/375/430 px mobile, 768/1024 tablet, 1280/1440 desktop: search tab state, labels, keyboard, responsive sheet and footer/safe area, cookie banner, AI review, no overflowing text, error states, listing comparison, sign-in and return. Real browsers/native devices and live deployment not exercised by source tests.
+- Next release priorities: persistent quotation/approval/invoice schema with correct project and migration ledger; pagination/price history/geometric alerts; receipts and finance; production provider and role QA; consented MCP and native offline/push.
+
+No dependencies, database rows, live credentials or Lovable build credits changed.
