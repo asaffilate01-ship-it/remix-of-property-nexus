@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import { collectPages, summarizeRent } from "@/lib/portfolio-summary";
 import { ExpiryWidget } from "@/components/dashboards/ExpiryWidget";
+import {PortfolioServices} from "@/components/PortfolioServices";
 
 type Stats = {
   properties: number;
@@ -89,7 +90,7 @@ export function LandlordDashboard({
         supabase
           .from("work_orders")
           .select("id", { count: "exact", head: true })
-          .neq("status", "completed"),
+          .in("status", ["open","in_progress","on_hold"]),
         collectPages((from, to) => supabase.from("rent_schedule").select("id,status,amount,paid_amount,due_date").order("id").range(from, to)),
         supabase
           .from("leads")
@@ -97,6 +98,7 @@ export function LandlordDashboard({
           .order("created_at", { ascending: false })
           .limit(5),
       ]);
+      for(const response of [p,l,ld,c,rm,tn,wo])if(response.count===null)throw new Error("Portfolio count unavailable");
       for (const response of [p, l, ld, c, rm, tn, wo, recentLeads]) {
         if (response.error) throw new Error(response.error.message);
       }
@@ -145,14 +147,14 @@ export function LandlordDashboard({
     },
     {
       icon: Tag,
-      label: "Active listings",
+      label: "Listing records",
       value: stats.listings,
       to: "/listings",
       tone: "from-accent/15 to-accent/5",
     },
     {
       icon: Inbox,
-      label: "New leads",
+      label: "Enquiry records",
       value: stats.leads,
       to: "/leads",
       tone: "from-primary/15 to-accent/5",
@@ -169,7 +171,7 @@ export function LandlordDashboard({
 
   const opsTiles = [
     { icon: BedDouble, label: "HMO rooms", value: stats.rooms, to: "/hmo" },
-    { icon: Users, label: "Active tenancies", value: stats.tenancies, to: "/hmo" },
+    { icon: Users, label: "Active tenancies", value: stats.tenancies, to: "/tenancies" },
     { icon: Wrench, label: "Open work orders", value: stats.workOrdersOpen, to: "/work-orders" },
     {
       icon: PoundSterling,
@@ -420,6 +422,7 @@ export function LandlordDashboard({
           </div>
         </TabsContent>
       </Tabs>
+      {!agentMode&&<PortfolioServices/>}
     </div>
   );
 }
