@@ -52,7 +52,6 @@ export function VisitPanel({
   const [busy, setBusy] = useState(false);
   const [notes, setNotes] = useState("");
   const [signature, setSignature] = useState<string | null>(null);
-  const [markCompleted, setMarkCompleted] = useState(false);
 
   const active = useMemo(() => visits.find((v) => v.status === "checked_in") ?? null, [visits]);
   const history = useMemo(() => visits.filter((v) => v !== active), [visits, active]);
@@ -87,10 +86,10 @@ export function VisitPanel({
         accuracy_m: pos?.coords.accuracy ?? null,
         notes: notes || null,
         signature_data_url: signature,
-        mark_completed: markCompleted,
+        mark_completed: false,
       }});
       toast.success("Checked out");
-      setNotes(""); setSignature(null); setMarkCompleted(false);
+      setNotes(""); setSignature(null);
       qc.invalidateQueries({ queryKey: invalidateKey });
     } catch (e: any) { toast.error(e.message); }
     finally { setBusy(false); }
@@ -127,10 +126,7 @@ export function VisitPanel({
             <Label className="text-xs">Signature</Label>
             <SignaturePad onChange={setSignature} />
           </div>
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={markCompleted} onChange={(e) => setMarkCompleted(e.target.checked)} />
-            Mark job as completed
-          </label>
+          <p className="text-xs text-muted-foreground">Checking out records this visit only. Review the separate work order status before closing the repair.</p>
           <Button onClick={doCheckOut} disabled={busy} variant="default" className="w-full">
             {busy ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <LogOut className="h-4 w-4 mr-2" />} Check out
           </Button>

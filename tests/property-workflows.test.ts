@@ -555,3 +555,42 @@ test("explicit AI provider routing never falls back across vendors or accepts ar
   assert.equal(response.status,429);
   assert.equal(calls,1);
 });
+
+
+import {activeVisitOrder,createVisitSecret,isVisitSecret,visitSecretDigest,visitLinkState,sameLinkedVisit,visitMediaPath,parseVisitMediaPath,visitStorageMatches,pngSignature,VISIT_UPLOAD_LIMIT} from "../src/lib/visit-link-security.ts";
+import {analyticsPagePath,analyticsReferrerOrigin} from "../src/lib/analytics-privacy.ts";
+test("contractor link secrets are versioned, hashed and expire fail-closed",async()=>{
+  const raw=createVisitSecret(),digest=await visitSecretDigest(raw);
+  assert.ok(isVisitSecret(raw));assert.match(digest,/^v2:[0-9a-f]{64}$/);assert.notEqual(raw,digest);
+  assert.notEqual(digest,await visitSecretDigest(createVisitSecret()));
+  await assert.rejects(visitSecretDigest("a".repeat(48)),/reissued/);
+  const now=Date.parse("2026-12-06T12:00:00Z"),row={token:digest,revoked_at:null,expires_at:"2026-12-07T12:00:00Z"};
+  assert.equal(visitLinkState(row,now),"active");
+  assert.equal(visitLinkState({...row,token:raw},now),"legacy");
+  assert.equal(visitLinkState({...row,revoked_at:"2026-12-06T00:00:00Z"},now),"revoked");
+  assert.equal(visitLinkState({...row,expires_at:null},now),"expired");
+  assert.equal(visitLinkState({...row,expires_at:"2026-12-06T12:00:00Z"},now),"expired");
+  assert.equal(activeVisitOrder("cancelled"),false);assert.equal(activeVisitOrder("completed"),false);
+});
+test("visit capability and upload path are confined to exact link and agency scope",()=>{
+  const scope={id:"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",agency_id:"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",work_order_id:"cccccccc-cccc-4ccc-8ccc-cccccccccccc"};
+  const file="dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+  const row={...scope,source:"tokenised",worker_user_id:null};
+  assert.ok(sameLinkedVisit(scope,row));assert.equal(sameLinkedVisit(scope,{...row,id:file}),false);assert.equal(sameLinkedVisit(scope,{...row,agency_id:file}),false);assert.equal(sameLinkedVisit(scope,{...row,source:"internal"}),false);
+  const path=visitMediaPath(scope,file,"jpg");
+  assert.equal(parseVisitMediaPath(scope,path).mime,"image/jpeg");
+  assert.equal(parseVisitMediaPath(scope,visitMediaPath(scope,file,"mov")).kind,"video");
+  for(const invalid of [path.replace(scope.id,file),path.replace(scope.agency_id,file),path.replace(".jpg",".svg"),path.replace(".jpg","/../image.jpg"),path+"?x"])assert.throws(()=>parseVisitMediaPath(scope,invalid),/Media|scope/);
+  assert.ok(visitStorageMatches({size:1024,mimetype:"image/jpeg"},1024,"image/jpeg"));
+  assert.equal(visitStorageMatches({size:1025,mimetype:"image/jpeg"},1024,"image/jpeg"),false);
+  assert.equal(visitStorageMatches({size:1024,mimetype:"image/svg+xml"},1024,"image/jpeg"),false);
+  assert.equal(visitStorageMatches({size:VISIT_UPLOAD_LIMIT+1,mimetype:"video/mp4"},VISIT_UPLOAD_LIMIT+1,"video/mp4"),false);
+  assert.throws(()=>pngSignature("data:image/svg+xml;base64,AAAA"),/signature/);
+});
+test("analytics excludes capability paths and strips referrer secrets",()=>{
+  assert.equal(analyticsPagePath("/visit/v2_secret"),null);
+  assert.equal(analyticsPagePath("/sign/secret?private=true"),null);
+  assert.equal(analyticsPagePath("/marketplace?postcode=LU1"),"/marketplace");
+  assert.equal(analyticsReferrerOrigin("https://gabley.co.uk/visit/v2_secret?private=1"),"https://gabley.co.uk");
+  assert.equal(analyticsReferrerOrigin("javascript:alert(1)"),null);
+});
