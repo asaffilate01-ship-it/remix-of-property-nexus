@@ -3,6 +3,7 @@ import { z } from "zod";
 import { extractListingPhotoPath } from "@/lib/listing-photos";
 import { safeExternalUrl } from "@/lib/url-safety";
 import { literalMarketplaceTerm, hasMarketplaceFeatures } from "@/lib/ai-property-search";
+import { MARKETPLACE_PAGE_SIZE,MARKETPLACE_MAX_PAGE,REFINED_CANDIDATE_LIMIT,marketplacePageWindow,marketplacePageInfo } from "@/lib/marketplace-pagination";
 
 const categorySchema = z.enum(["all", "sale", "rent", "hmo", "commercial"]).optional();
 const sortSchema = z.enum(["newest", "price_asc", "price_desc", "beds_desc", "distance"]).optional();
@@ -128,6 +129,7 @@ async function signListingPhotos(
 
 export const fetchListings = createServerFn({ method: "GET" })
   .validator(z.object({
+    page: z.number().int().min(1).max(MARKETPLACE_MAX_PAGE).optional(),
     q: z.string().trim().max(300).optional(),
     category: categorySchema,
     city: z.string().trim().max(80).optional(),
@@ -139,26 +141,34 @@ export const fetchListings = createServerFn({ method: "GET" })
     tenure: z.enum(["freehold", "leasehold", "share_of_freehold"]).optional(),
     min_price: z.number().finite().min(0).max(100_000_000).optional(),
     max_price: z.number().finite().min(0).max(100_000_000).optional(),
-    beds: z.number().optional(),
-    baths: z.number().optional(),
-    receptions: z.number().optional(),
-    min_sqft: z.number().optional(),
+    beds: z.number().int().min(0).max(100).optional(),
+    baths: z.number().int().min(0).max(100).optional(),
+    receptions: z.number().int().min(0).max(100).optional(),
+    min_sqft: z.number().finite().min(0).max(10_000_000).optional(),
     bills_included: z.boolean().optional(),
     furnished: z.string().optional(),
     available_from: z.string().optional(),
     sort: sortSchema,
     agency_id: z.string().uuid().optional(),
     bbox: z
-      .object({ north: z.number(), south: z.number(), east: z.number(), west: z.number() })
+      .object({ north: z.number().min(-90).max(90), south: z.number().min(-90).max(90), east: z.number().min(-180).max(180), west: z.number().min(-180).max(180) }).refine(b=>b.north>=b.south,"Invalid map bounds")
       .optional(),
     polygon: z
-      .array(z.object({ lat: z.number(), lng: z.number() }))
+      .array(z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) }))
       .min(3)
       .max(500)
       .optional(),
   }).refine(v=>v.min_price===undefined||v.max_price===undefined||v.min_price<=v.max_price,"Minimum price exceeds maximum price").optional())
   .handler(async ({ data }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+
+    const {enforceRateLimit}=await import("./rate-limit.server");
+    await enforceRateLimit("marketplace_search",120,600,undefined,true);
+    const page=data?.page??1,size=data?.page===undefined?120:MARKETPLACE_PAGE_SIZE;
+    const window=marketplacePageWindow(page,size);
+    const cat=data?.category??"all";
+    // Exact feature/geometry and embedded property checks still require a bounded candidate scan.
+    const scan=!!(data?.features?.length||data?.bbox||data?.polygon?.length||((data?.radius_miles??0)>0&&(data?.city||data?.postcode))||cat==="commercial"||(data?.property_type&&data.property_type!=="any"));
 
     // Resolve search centroid from postcode or town
     let centroid: { lat: number; lng: number; label: string } | null = null;
@@ -168,12 +178,9 @@ export const fetchListings = createServerFn({ method: "GET" })
     if (radius>0&&(data?.postcode||data?.city)&&!centroid)throw new Error("Unable to resolve this location. Try without a radius.");
 
     let query = supabaseAdmin.from("listings")
-      .select("id, slug, title, listing_type, purpose, price, price_qualifier, currency, bedrooms, bathrooms, receptions, city, postcode, latitude, longitude, cover_image, is_hmo, features, epc_rating, tenure, floor_area_sqft, status, agency_id, created_at, view_count, verified, photos_verified, last_verified_at, rooms, properties(property_type)")
+      .select("id, slug, title, listing_type, purpose, price, price_qualifier, currency, bedrooms, bathrooms, receptions, city, postcode, latitude, longitude, cover_image, is_hmo, features, epc_rating, tenure, floor_area_sqft, status, agency_id, created_at, view_count, verified, photos_verified, last_verified_at, rooms, properties(property_type)",{count:"exact"})
       .in("status", ["published", "under_offer", "let_agreed"])
-      .eq("marketplace_publish", true)
-      .limit(centroid && radius ? 500 : 120);
-
-    const cat = data?.category ?? "all";
+      .eq("marketplace_publish", true);
     if (cat === "sale") query = query.eq("purpose", "sale");
     else if (cat === "rent") query = query.eq("purpose", "rent").eq("is_hmo", false);
     else if (cat === "hmo") query = query.eq("is_hmo", true);
@@ -214,7 +221,7 @@ export const fetchListings = createServerFn({ method: "GET" })
     if (data?.agency_id) query = query.eq("agency_id", data.agency_id);
 
     const sort = data?.sort ?? "newest";
-    if (sort === "newest") query = query.order("created_at", { ascending: false });
+    if (sort === "newest" || sort === "distance") query = query.order("created_at", { ascending: false });
     else if (sort === "price_asc") query = query.order("price", { ascending: true, nullsFirst: false });
     else if (sort === "price_desc") query = query.order("price", { ascending: false, nullsFirst: false });
     else if (sort === "beds_desc") query = query.order("bedrooms", { ascending: false, nullsFirst: false });
@@ -223,9 +230,10 @@ export const fetchListings = createServerFn({ method: "GET" })
     if(data?.polygon?.length){const lats=data.polygon.map(p=>p.lat),lngs=data.polygon.map(p=>p.lng);query=query.gte("latitude",Math.min(...lats)).lte("latitude",Math.max(...lats)).gte("longitude",Math.min(...lngs)).lte("longitude",Math.max(...lngs));}
     if(centroid&&radius>0){const latPad=radius/68,cos=Math.max(.05,Math.cos(centroid.lat*Math.PI/180)),lngPad=radius/(68*cos);query=query.gte("latitude",centroid.lat-latPad).lte("latitude",centroid.lat+latPad).gte("longitude",centroid.lng-lngPad).lte("longitude",centroid.lng+lngPad);}
     query=query.order("id");
-    const { data: rows, error } = await query;
-    if (error) throw new Error(error.message);
-    let listings = rows ?? [];
+    const {data:rows,error,count}=await query.range(scan?0:window.from,scan?REFINED_CANDIDATE_LIMIT-1:window.to);
+    if(error||count===null||!rows)throw new Error("Unable to verify matching public listings.");
+    let listings=rows;
+    if(!scan&&rows.length<Math.min(size,Math.max(0,count-window.from)))throw new Error("Search result changed or was capped. Refresh and try again.");
 
     // Match confirmed amenities exactly; "no parking" is not parking.
     if(cat==="commercial"||(data?.property_type&&data.property_type!=="any")) listings=listings.filter(l=>l.properties?.property_type===(cat==="commercial"?"commercial":data?.property_type));
@@ -273,7 +281,10 @@ export const fetchListings = createServerFn({ method: "GET" })
         withDistance.sort((a, b) => (a.distance_miles ?? 1e9) - (b.distance_miles ?? 1e9));
       }
     }
-    const final = withDistance.length > 120 ? withDistance.slice(0, 120) : withDistance;
+    const matchedCount=scan?withDistance.length:count;
+    const candidateLimited=scan&&rows.length<count;
+    const info=marketplacePageInfo({page,size,matches:matchedCount,limited:candidateLimited||(data?.page===undefined&&matchedCount>size),scanned:scan});
+    const final=scan?withDistance.slice(window.from,window.to+1):withDistance;
     const hydrated = await Promise.all(
       final.map(async (listing) => {
         const withPrice = withDisplayPrice(listing);
@@ -284,7 +295,7 @@ export const fetchListings = createServerFn({ method: "GET" })
       }),
     );
 
-    return { listings: hydrated, centroid: resolvedCentroid, limited: (rows?.length??0)>=(centroid&&radius?500:120)||withDistance.length>120 };
+    return {listings:hydrated,centroid:resolvedCentroid,...info};
   });
 
 export const fetchMarketplaceMeta = createServerFn({ method: "GET" }).handler(async () => {

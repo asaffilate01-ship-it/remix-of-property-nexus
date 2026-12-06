@@ -54,6 +54,9 @@ import {
   type MapPoint,
 } from "@/components/GoogleListingsMap";
 import { aiParseSearch, type AiSearchFilters } from "@/lib/ai-search.functions";
+import type {AiSearchResult} from "@/lib/ai-property-search";
+import {describeHomeFilters} from "@/lib/home-search";
+import {MARKETPLACE_MAX_PAGE} from "@/lib/marketplace-pagination";
 import { toast } from "sonner";
 
 const categories = ["all", "sale", "rent", "hmo", "commercial"] as const;
@@ -119,13 +122,13 @@ export const Route = createFileRoute("/marketplace/")({
       {
         name: "description",
         content:
-          "The smarter UK property marketplace. Browse verified sales, lettings, HMO rooms and commercial property direct from trusted agents and landlords.",
+          "The smarter UK property marketplace. Browse published sales, lettings, HMO rooms and commercial property from agents and landlords.",
       },
       { property: "og:title", content: "Gabley — Property Marketplace" },
       {
         property: "og:description",
         content:
-          "Sales, lettings, HMO rooms and commercial — direct from verified agents and landlords.",
+          "Sales, lettings, HMO rooms and commercial — from agents and landlords.",
       },
       { property: "og:type", content: "website" },
     ],
@@ -210,12 +213,20 @@ function MarketplacePage() {
     },
   };
 
+  const scope=JSON.stringify([s,bbox,polygon]);
+  const [pageState,setPageState]=useState({scope:"",page:1});
+  const page=pageState.scope===scope?pageState.page:1;
+  const resultsRef=useRef<HTMLDivElement>(null);
+  const goToPage=(next:number)=>{if(next<1||next>MARKETPLACE_MAX_PAGE)return;setPageState({scope,page:next});setHoverId(null);resultsRef.current?.scrollIntoView({block:"start"});};
   const fn = useServerFn(fetchListings);
   const { data, isLoading, isFetching, isError, refetch } = useQuery({
-    queryKey: ["listings", s, bbox, polygon],
+    queryKey: ["listings", s, bbox, polygon,page],
+    retry:false,
+    staleTime:15_000,
     queryFn: () =>
       fn({
         data: {
+          page,
           bbox: bbox ?? undefined,
           polygon: polygon ?? undefined,
           q: s.q || undefined,
@@ -297,7 +308,7 @@ function MarketplacePage() {
   return (
     <div className="min-h-screen flex flex-col">
       <PublicHeader />
-      <main className="flex-1">
+      <main id="main-content" className="flex-1">
         <section className="brand-gradient relative overflow-hidden">
           <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_left,rgba(255,255,255,0.18),transparent_60%)]" />
           <div className="container mx-auto px-4 py-8 sm:py-12 md:py-16 relative">
@@ -509,12 +520,13 @@ function MarketplacePage() {
             </section>
           )}
 
-        <section className="container mx-auto px-4 py-5 sm:py-6">
+        <section ref={resultsRef} className="container mx-auto scroll-mt-24 px-4 py-5 sm:py-6">
           <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-            <div className="text-xs sm:text-sm text-muted-foreground">
-              {isError?"Search unavailable":isLoading?"Searching…":`${data?.listings.length??0} shown`}
+            <div className="text-xs sm:text-sm text-muted-foreground" role="status" aria-live="polite">
+              {isError?"Search unavailable":isLoading||!data?"Searching…":data.listings.length?`${data.first}–${data.last} of ${data.matchedCount.toLocaleString("en-GB")}${data.scanned?" matches in checked candidates":" matching listings"}`:page>1?"No results remain on this page":"0 matches"}
               {isFetching ? " · updating…" : ""}
-              {data?.limited&&!isError&&" · Search candidate limit reached; refine your criteria"}
+              {data?.limited&&!isError&&" · Search limit reached; refine to check a smaller area"}
+              {data&&!isError&&view!=="grid"&&" · Map shows this page only"}
               {(s.city || s.postcode) && (
                 <span className="ml-1">
                   in <strong className="text-foreground">{s.postcode ?? s.city}</strong>
@@ -556,7 +568,7 @@ function MarketplacePage() {
                 </SelectTrigger>
                 <SelectContent>
                   {sorts.map((k) => (
-                    <SelectItem key={k} value={k}>
+                    <SelectItem key={k} value={k} disabled={k==="distance"&&!(s.radius&&(s.city||s.postcode))}>
                       {SORT_LABEL[k]}
                     </SelectItem>
                   ))}
@@ -623,7 +635,7 @@ function MarketplacePage() {
               <div className="mx-auto h-14 w-14 rounded-2xl bg-muted flex items-center justify-center mb-3">
                 <Search className="h-6 w-6 text-muted-foreground" />
               </div>
-              <p className="font-medium">{data?.limited?"No matches in the current candidate set":"No listings match your search"}</p>
+              <p className="font-medium">{page>1?"This results page is empty":data?.limited?"No matches in the checked candidates":"No listings match your search"}</p>
               <p className="mt-1 text-sm text-muted-foreground">
                 Try widening your filters or browsing all categories.
               </p>
@@ -632,6 +644,7 @@ function MarketplacePage() {
               </Button>
             </div>
           )}
+          {!isError&&!isLoading&&data&&(data.hasPrevious||data.hasNext)&&<nav aria-label="Property result pages" className="mx-auto mt-5 flex max-w-xl items-center justify-between gap-2 rounded-xl border bg-card p-3"><Button type="button" variant="outline" className="min-h-11" disabled={isFetching||!data.hasPrevious} onClick={()=>goToPage(page-1)}>Previous</Button><p className="text-center text-sm tabular-nums">Page {page}{data.scanned?" · checked results":""}</p><Button type="button" className="min-h-11" disabled={isFetching||!data.hasNext} onClick={()=>goToPage(page+1)}>Next</Button></nav>}
         </section>
         <PropertyComparison ids={selected} open={compareOpen} onOpenChange={setCompareOpen} onRemove={id=>setSelected(prev=>prev.filter(v=>v!==id))} onClear={()=>{setSelected([]);setCompareOpen(false);}}/>
       </main>
@@ -683,18 +696,20 @@ function AiSearchBar({
   const parse = useServerFn(aiParseSearch);
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
+  const [draft,setDraft]=useState<AiSearchResult|null>(null);
+  const lock=useRef(false);
 
   const run = async (text: string) => {
     const query = text.trim();
-    if (query.length < 3 || query.length > 300 || busy) return;
-    setBusy(true);
+    if (query.length < 3 || query.length > 300 || lock.current) return;
+    lock.current=true;setBusy(true);setDraft(null);
     try {
       const res = await parse({ data: { query } });
-      onApply(res.filters, res.summary, res.mode);
+      setDraft(res);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "AI search failed");
+      toast.error("Unable to prepare AI search. Use the ordinary property filters or retry.");
     } finally {
-      setBusy(false);
+      lock.current=false;setBusy(false);
     }
   };
 
@@ -710,17 +725,19 @@ function AiSearchBar({
         <Sparkles className="ml-2 h-4 w-4 shrink-0 text-white/80" />
         <input
           value={value}
-          onChange={(e) => setValue(e.target.value)}
-          placeholder="Describe your ideal home — AI will set the filters"
+          onChange={(e) => {setValue(e.target.value);setDraft(null);}}
+          placeholder="Describe your ideal home"
           aria-label="AI property search"
           maxLength={300}
           disabled={busy}
           className="h-10 min-w-0 flex-1 bg-transparent text-sm text-white placeholder:text-white/60 focus:outline-none"
         />
         <Button type="submit" size="sm" disabled={busy || value.trim().length < 3} className="min-h-11 shrink-0">
-          {busy ? "Thinking…" : "Ask AI"}
+          {busy ? "Preparing…" : "Prepare filters"}
         </Button>
       </form>
+      <p className="mt-2 text-xs text-white/85">Describe property criteria only, not personal details. Your request may be processed by the configured AI provider.</p>
+      {draft&&<div className="mt-3 space-y-2 rounded-xl border bg-card p-3 text-card-foreground" aria-live="polite"><p className="text-sm font-semibold">{draft.mode==="ai"?"Review suggested filters":"Keyword fallback"}</p><div className="flex flex-wrap gap-1.5">{describeHomeFilters(draft.filters).map((label,i)=><span key={i} className="max-w-full break-words rounded-md border px-2 py-1 text-xs">{label}</span>)}</div><div className="flex flex-wrap gap-2"><Button type="button" className="min-h-11" onClick={()=>{onApply(draft.filters,draft.summary,draft.mode);setDraft(null);}}>Apply search</Button><Button type="button" variant="outline" className="min-h-11" onClick={()=>setDraft(null)}>Discard</Button></div></div>}
       <div className="mt-2 flex flex-wrap gap-1.5">
         {AI_EXAMPLES.map((ex) => (
           <button

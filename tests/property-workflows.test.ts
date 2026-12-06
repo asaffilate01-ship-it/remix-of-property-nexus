@@ -638,3 +638,27 @@ test("homepage search hands off exact categories, location and supported radius"
   assert.throws(()=>homeSearchFilters({category:"sale",location:"Luton",radius:100}),/radius/);
   assert.deepEqual(describeHomeFilters({category:"rent",city:"Luton",max_price:1200,beds:2,features:["Parking"],q:"station"}),["To rent","Town: Luton","Max £1,200","2+ bedrooms","Feature: Parking","Keyword: station"]);
 });
+
+
+import {marketplacePageWindow,marketplacePageInfo,MARKETPLACE_PAGE_SIZE,MARKETPLACE_MAX_PAGE} from "../src/lib/marketplace-pagination.ts";
+import {prepareTenantRepair,sameTenantRepair} from "../src/lib/tenant-repair.ts";
+test("marketplace paging uses inclusive non-overlapping ranges and truthful bounded counts",()=>{
+  assert.deepEqual(marketplacePageWindow(1),{from:0,to:23,size:24,page:1});
+  assert.deepEqual(marketplacePageWindow(2),{from:24,to:47,size:24,page:2});
+  assert.equal(marketplacePageInfo({page:1,size:24,matches:25,limited:false,scanned:false}).hasNext,true);
+  assert.deepEqual(marketplacePageInfo({page:2,size:24,matches:25,limited:false,scanned:false}),{page:2,pageSize:24,matchedCount:25,limited:false,scanned:false,first:25,last:25,hasPrevious:true,hasNext:false});
+  assert.equal(marketplacePageInfo({page:2,size:24,matches:0,limited:true,scanned:true}).first,0);
+  assert.equal(marketplacePageInfo({page:100,size:24,matches:5000,limited:false,scanned:false}).hasNext,false);
+  assert.equal(marketplacePageInfo({page:100,size:24,matches:5000,limited:false,scanned:false}).limited,true);
+  assert.equal(MARKETPLACE_PAGE_SIZE,24);assert.equal(MARKETPLACE_MAX_PAGE,100);
+  for(const value of [0,-1,1.5,101,Infinity])assert.throws(()=>marketplacePageWindow(value),/Invalid/);
+});
+test("tenant repair drafts require explicit context and retry identity includes tenancy and reporter",()=>{
+  const draft={category:"plumbing" as const,priority:"medium" as const,title:" Leaking tap ",location:" Kitchen ",description:" Water drips after turning off. "};
+  const payload=prepareTenantRepair(draft);
+  assert.deepEqual(payload,{category:"plumbing",title:"Leaking tap",priority:"medium",description:"Location: Kitchen\n\nWater drips after turning off."});
+  for(const patch of [{title:" "},{location:" "},{description:" "},{description:"a".repeat(1801)}])assert.throws(()=>prepareTenantRepair({...draft,...patch}),/title, location and description/);
+  const expected={...payload,agency_id:"a",tenancy_id:"t",property_id:"p",reported_by:"u"};
+  assert.equal(sameTenantRepair(expected,expected),true);
+  for(const patch of [{agency_id:"b"},{tenancy_id:"other"},{property_id:"other"},{reported_by:"other"},{priority:"emergency"},{description:"different"}])assert.equal(sameTenantRepair({...expected,...patch},expected),false);
+});
