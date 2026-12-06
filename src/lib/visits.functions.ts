@@ -7,6 +7,8 @@ import { isAppRole } from "@/lib/roles";
 import { canManageWorkOrders, isWorkOrderAssigneeRole } from "@/lib/work-order-state";
 import { activeVisitOrder, createVisitSecret, isVisitSecret, visitSecretDigest, visitLinkState, sameLinkedVisit, visitMediaPath, parseVisitMediaPath, visitStorageMatches, pngSignature, VISIT_MEDIA_EXTENSIONS, VISIT_UPLOAD_LIMIT } from "@/lib/visit-link-security";
 
+import { reviewVisitMedia, reviewSignaturePath, evidenceReviewFlags } from "@/lib/visit-evidence-review";
+
 const MAX_DISTANCE_M = 150;
 
 function haversineMeters(aLat: number, aLng: number, bLat: number, bLng: number) {
@@ -205,6 +207,66 @@ export const revokeShareToken=createServerFn({method:"POST"})
    const saved=await context.supabase.from("work_order_share_tokens").update({revoked_at:new Date().toISOString()}).eq("id",row.data.id).eq("work_order_id",order.id).eq("agency_id",order.agency_id).is("revoked_at",null).select("id").maybeSingle();
    if(saved.error||!saved.data)throw new Error("Unable to confirm revocation. Refresh before retrying.");
    return {ok:true};
+ });
+
+
+const evidenceInput=z.object({work_order_id:z.string().uuid(),link_id:z.string().uuid()}).strict();
+async function reviewableVisit(db:Client,userId:string,workOrderId:string,linkId:string){
+  const order=await linkManager(db,userId,workOrderId);
+  const link=await db.from("work_order_share_tokens").select("id,agency_id,work_order_id,token")
+    .eq("id",linkId).eq("agency_id",order.agency_id).eq("work_order_id",order.id).maybeSingle();
+  if(link.error||!link.data||!/^v2:[0-9a-f]{64}$/.test(link.data.token))throw new Error("This linked visit is unavailable.");
+  const scope={id:linkId,agency_id:order.agency_id,work_order_id:order.id};
+  const visit=await db.from("work_order_visits").select("id,agency_id,work_order_id,property_id,source,worker_user_id,status,check_in_at,check_out_at,duration_minutes,notes,signature_path")
+    .eq("id",scope.id).eq("agency_id",scope.agency_id).eq("work_order_id",scope.work_order_id).maybeSingle();
+  if(visit.error||!visit.data||!sameLinkedVisit(scope,visit.data)||visit.data.property_id!==order.property_id)throw new Error("This linked visit is unavailable.");
+  return {scope,visit:visit.data,propertyId:order.property_id};
+}
+const reviewColumns="id,agency_id,work_order_id,visit_id,property_id,kind,stage,storage_path,mime_type,file_size,created_at,captured_at,has_overlay,has_exif_gps" as const;
+
+export const listLinkedVisitEvidence=createServerFn({method:"GET"})
+ .middleware([requireSupabaseAuth])
+ .validator(evidenceInput)
+ .handler(async({data,context})=>{
+   const db=context.supabase;
+   const {scope,visit,propertyId}=await reviewableVisit(db,context.userId,data.work_order_id,data.link_id);
+   const result=await db.from("job_media").select(reviewColumns)
+     .eq("agency_id",scope.agency_id).eq("work_order_id",scope.work_order_id).eq("visit_id",scope.id)
+     .order("created_at",{ascending:false}).order("id").limit(101);
+   if(result.error||!result.data)throw new Error("Unable to verify evidence records.");
+   const limited=result.data.length>100;
+   const rows=result.data.slice(0,100);
+   const media=rows.flatMap(row=>{const item=reviewVisitMedia(scope,propertyId,row);return item?[item]:[];});
+   const counts={before:media.filter(m=>m.stage==="before").length,progress:media.filter(m=>m.stage==="progress").length,after:media.filter(m=>m.stage==="after").length};
+   const signature=!!reviewSignaturePath(scope,visit.signature_path);
+   const unverified=rows.length-media.length+(visit.signature_path&&!signature?1:0);
+   const flags=evidenceReviewFlags({status:visit.status,...counts,signature,unverified,limited});
+   return {status:visit.status,checkIn:visit.check_in_at,checkOut:visit.check_out_at,duration:visit.duration_minutes,notes:visit.notes,
+     signature,media,counts,unverified,limited,flags};
+ });
+
+export const previewLinkedVisitEvidence=createServerFn({method:"POST"})
+ .middleware([requireSupabaseAuth])
+ .validator(evidenceInput.extend({media_id:z.string().uuid().optional(),signature:z.literal(true).optional()}).refine(input=>!!input.media_id!==!!input.signature,"Choose exactly one evidence item."))
+ .handler(async({data,context})=>{
+   const db=context.supabase;
+   const {scope,visit,propertyId}=await reviewableVisit(db,context.userId,data.work_order_id,data.link_id);
+   const {enforceRateLimit}=await import("./rate-limit.server");
+   await enforceRateLimit("linked_visit_preview",120,600,context.userId,true);
+   let path:string|null=null,kind:"photo"|"video"="photo";
+   if(data.signature){path=reviewSignaturePath(scope,visit.signature_path);}
+   else if(data.media_id){
+     const result=await db.from("job_media").select(reviewColumns)
+       .eq("agency_id",scope.agency_id).eq("work_order_id",scope.work_order_id).eq("visit_id",scope.id).eq("id",data.media_id).maybeSingle();
+     if(result.error||!result.data)throw new Error("Evidence unavailable.");
+     const review=reviewVisitMedia(scope,propertyId,result.data);
+     if(review){path=result.data.storage_path;kind=review.kind;}
+   }
+   if(!path)throw new Error("Evidence unavailable for preview.");
+   // Use the caller's storage permissions, not the service role.
+   const signed=await db.storage.from("job-media").createSignedUrl(path,120);
+   if(signed.error||!signed.data?.signedUrl)throw new Error("Private file could not be opened.");
+   return {url:signed.data.signedUrl,kind,expiresIn:120};
  });
 
 // Legacy consumers must not receive bearer tokens from a broad history query.

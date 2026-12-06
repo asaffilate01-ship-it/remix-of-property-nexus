@@ -594,3 +594,35 @@ test("analytics excludes capability paths and strips referrer secrets",()=>{
   assert.equal(analyticsReferrerOrigin("https://gabley.co.uk/visit/v2_secret?private=1"),"https://gabley.co.uk");
   assert.equal(analyticsReferrerOrigin("javascript:alert(1)"),null);
 });
+
+
+import {reviewVisitMedia,reviewSignaturePath,evidenceReviewFlags} from "../src/lib/visit-evidence-review.ts";
+test("linked visit evidence rejects mismatched scope, path, kind, size and signature",()=>{
+  const scope={id:"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",agency_id:"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",work_order_id:"cccccccc-cccc-4ccc-8ccc-cccccccccccc"};
+  const id="dddddddd-dddd-4ddd-8ddd-dddddddddddd",path=visitMediaPath(scope,id,"jpg");
+  const row={id,agency_id:scope.agency_id,work_order_id:scope.work_order_id,visit_id:scope.id,property_id:null,kind:"photo",stage:"before",storage_path:path,mime_type:"image/jpeg",file_size:100,created_at:"2026-12-06T12:00:00Z",captured_at:null,has_overlay:true,has_exif_gps:false};
+  assert.deepEqual(reviewVisitMedia(scope,null,row),{id,kind:"photo",stage:"before",size:100,recordedAt:row.created_at,capturedAt:null,reportedExifGps:false,overlayRecorded:true});
+  for(const patch of [{agency_id:id},{visit_id:id},{work_order_id:id},{property_id:id},{id:scope.id},{storage_path:path.replace(scope.id,id)},{kind:"video"},{mime_type:"image/svg+xml"},{stage:null},{file_size:null},{file_size:VISIT_UPLOAD_LIMIT+1}])assert.equal(reviewVisitMedia(scope,null,{...row,...patch}),null);
+  const signature=[scope.agency_id,scope.work_order_id,scope.id,"signature-"+id+".png"].join("/");
+  assert.equal(reviewSignaturePath(scope,signature),signature);
+  for(const invalid of [signature.replace(scope.id,id),signature.replace(".png",".svg"),signature+"?token=x","../"+signature,path])assert.equal(reviewSignaturePath(scope,invalid),null);
+});
+test("visit review prompts distinguish missing evidence from incomplete result",()=>{
+  const ready={status:"completed",before:1,progress:0,after:1,signature:true,unverified:0,limited:false};
+  assert.deepEqual(evidenceReviewFlags(ready),[]);
+  const flags=evidenceReviewFlags({...ready,status:"checked_in",before:0,after:0,signature:false,unverified:1,limited:true});
+  assert.equal(flags.length,6);assert.ok(flags.some(f=>f.includes("displayed records")));
+  assert.throws(()=>evidenceReviewFlags({...ready,after:-1}),/count/);
+});
+test("direct OpenAI adapter bounds output, disables response storage and does not fall back",async()=>{
+  const provider=resolveAiProvider({GABLEY_AI_PROVIDER:"openai",GABLEY_OPENAI_API_KEY:"fixture",GABLEY_OPENAI_MODEL:"gpt-fixture",LOVABLE_API_KEY:"other"},"search");
+  assert.ok(provider);assert.equal(provider.endpoint,"https://api.openai.com/v1/chat/completions");
+  assert.equal(resolveAiProvider({GABLEY_AI_PROVIDER:"openai",LOVABLE_API_KEY:"fixture"},"copy"),null);
+  assert.equal(resolveAiProvider({GABLEY_AI_PROVIDER:"openai",GABLEY_OPENAI_API_KEY:"fixture",GABLEY_OPENAI_MODEL:"https://example.org"},"copy"),null);
+  let calls=0;
+  const response=await requestAiCompletion(provider,"search",{messages:[{role:"user",content:"fixture"}],temperature:0.3,tools:[]},async(input,init)=>{
+    calls++;assert.equal(input,"https://api.openai.com/v1/chat/completions");assert.equal(init?.redirect,"error");assert.equal(new Headers(init?.headers).get("Authorization"),"Bearer fixture");
+    assert.deepEqual(JSON.parse(String(init?.body)),{messages:[{role:"user",content:"fixture"}],tools:[],model:"gpt-fixture",store:false,max_completion_tokens:2048});return new Response(null,{status:429});
+  });
+  assert.equal(response.status,429);assert.equal(calls,1);
+});
