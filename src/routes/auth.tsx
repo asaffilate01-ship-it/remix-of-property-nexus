@@ -20,10 +20,11 @@ import {
 } from "@/components/ui/select";
 import { acceptTeamInvitation, getTeamInvitation } from "@/lib/team.functions";
 import { safeLocalRedirect } from "@/lib/url-safety";
-import { isSelfServiceRole, type SelfServiceRole } from "@/lib/auth-security";
+import { isSelfServiceRole, SELF_SERVICE_ROLES, type SelfServiceRole } from "@/lib/auth-security";
 
 const searchSchema = z.object({
   mode: z.enum(["signin", "signup"]).optional(),
+  role: z.enum(SELF_SERVICE_ROLES).optional().catch(undefined),
   redirect: z.string().optional(),
   invite: z
     .string()
@@ -44,7 +45,7 @@ export const Route = createFileRoute("/auth")({
 });
 
 function AuthPage() {
-  const { mode, redirect, invite } = useSearch({ from: "/auth" });
+  const { mode, role: requestedRole, redirect, invite } = useSearch({ from: "/auth" });
   const navigate = useNavigate();
   const inspectInvite = useServerFn(getTeamInvitation);
   const acceptInvite = useServerFn(acceptTeamInvitation);
@@ -52,7 +53,7 @@ function AuthPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
-  const [role, setRole] = useState<SelfServiceRole>("landlord");
+  const [role, setRole] = useState<SelfServiceRole>(requestedRole ?? "landlord");
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [invitation, setInvitation] = useState<Awaited<ReturnType<typeof inspectInvite>> | null>(
@@ -60,6 +61,7 @@ function AuthPage() {
   );
   const [inviteLoading, setInviteLoading] = useState(Boolean(invite));
   const redirectTo = getRedirectTarget(redirect);
+  useEffect(()=>{if(!invite){setTab(mode==="signup"?"signup":"signin");if(requestedRole)setRole(requestedRole);}},[mode,requestedRole,invite]);
 
   const finishSignIn = useCallback(
     async (session: Session | null) => {

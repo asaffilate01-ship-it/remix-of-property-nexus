@@ -109,3 +109,71 @@ describe("authenticated route access", () => {
     }
   });
 });
+
+test("communications and compliance are reachable from authorised role menus", () => {
+  for (const role of ["agent", "admin", "contractor", "buyer"] as const) {
+    assert.ok(commandNavigationForRole(role).some(item => item.to === "/inbox"));
+    assert.ok(roleCanAccessPath(role, "/inbox"));
+  }
+  assert.ok(commandNavigationForRole("agent").some(item => item.to === "/compliance"));
+  assert.ok(commandNavigationForRole("agent").some(item => item.to === "/alerts"));
+  assert.ok(commandNavigationForRole("buyer").some(item => item.to === "/documents"));
+  assert.equal(roleCanAccessPath("contractor", "/compliance"), false);
+});
+
+import { validateRecordNavigation } from "../src/lib/record-navigation.ts";
+test("exact record navigation validates identifiers without falling back to a full directory", () => {
+  const id = "12345678-1234-1234-1234-123456789abc";
+  assert.deepEqual(validateRecordNavigation({record:id.toUpperCase()}), {record:id});
+  for (const record of ["", "not-a-uuid", "../contacts", "id.eq.123", null, 123, [id]]) {
+    assert.deepEqual(validateRecordNavigation({record, create:true}), {record:""});
+  }
+  assert.deepEqual(validateRecordNavigation({record:id, create:true}), {record:id});
+  assert.deepEqual(validateRecordNavigation({create:"true"}), {create:true});
+  assert.deepEqual(validateRecordNavigation({}), {});
+  assert.equal(roleCanAccessPath("buyer", "/contacts"), false);
+  assert.equal(roleCanAccessPath("tenant", "/properties"), false);
+});
+
+import { portalScopeMatches, canManagePortalRole, canPublishToPortal, validPortalToken, safePortalRef, portalFeedStatus } from "../src/lib/portal-integrity.ts";
+test("portal operations require an authorised agency owner or manager and matching agency/branch",()=>{
+  assert.equal(canManagePortalRole("agent","manager",false),true);
+  assert.equal(canManagePortalRole("agent","agent",false),false);
+  assert.equal(canManagePortalRole("agent","viewer",false),false);
+  assert.equal(canManagePortalRole("agent",null,true),true);
+  assert.equal(canManagePortalRole("tenant","manager",true),false);
+  assert.equal(canManagePortalRole("admin","manager",false,false),false);
+  assert.equal(canManagePortalRole("admin","manager",false,true),true);
+  assert.equal(canManagePortalRole("admin",null,false,true),false);
+  const listing={agency_id:"agency-a",branch_id:"branch-a"};
+  assert.equal(portalScopeMatches(listing,{agency_id:"agency-a",branch_id:null}),true);
+  assert.equal(portalScopeMatches(listing,{agency_id:"agency-b",branch_id:null}),false);
+  assert.equal(portalScopeMatches(listing,{agency_id:"agency-a",branch_id:"branch-b"}),false);
+  assert.equal(portalScopeMatches(listing,{agency_id:"agency-a",branch_id:"branch-a"}),true);
+  assert.equal(portalScopeMatches({agency_id:null,branch_id:null},{agency_id:null,branch_id:null}),false);
+});
+test("portal feeds exclude ineligible statuses, POA and unsupported external listing types",()=>{
+  const sale={status:"published",website_publish:true,price:250000,price_qualifier:null,currency:"GBP",purpose:"sale",listing_type:"sale"};
+  assert.equal(canPublishToPortal(sale,"rightmove"),true);
+  assert.equal(canPublishToPortal({...sale,status:"draft"},"rightmove"),false);
+  assert.equal(canPublishToPortal({...sale,status:"sold"},"gabley_site"),false);
+  assert.equal(canPublishToPortal({...sale,website_publish:false},"gabley_site"),false);
+  assert.equal(canPublishToPortal({...sale,price_qualifier:"poa"},"zoopla"),false);
+  assert.equal(canPublishToPortal({...sale,price:null},"onthemarket"),false);
+  assert.equal(canPublishToPortal({...sale,currency:"USD"},"zoopla"),false);
+  assert.equal(canPublishToPortal({...sale,purpose:"short_let",listing_type:"rent"},"rightmove"),false);
+  assert.equal(canPublishToPortal({...sale,purpose:"rent",listing_type:"room",is_hmo:true},"rightmove"),false);
+  assert.equal(canPublishToPortal({...sale,purpose:"rent",listing_type:"rent"},"rightmove"),true);
+  assert.equal(canPublishToPortal({...sale,price_qualifier:"poa",price:null},"gabley_site"),true);
+});
+test("portal feed tokens, references and local status labels are bounded and truthful",()=>{
+  assert.equal(validPortalToken("a".repeat(48)),true);
+  assert.equal(validPortalToken("a".repeat(31)),false);
+  assert.equal(validPortalToken("../"+ "a".repeat(48)),false);
+  assert.equal(safePortalRef(" Branch-1 "), "Branch-1");
+  assert.equal(safePortalRef(""),null);
+  assert.throws(()=>safePortalRef("invalid\nref"),/valid portal reference/);
+  assert.throws(()=>safePortalRef("bad^ref"),/valid portal reference/);
+  assert.match(portalFeedStatus("live"),/unverified/);
+  assert.equal(portalFeedStatus("removed"),"Excluded from feed");
+});

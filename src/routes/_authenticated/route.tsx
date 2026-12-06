@@ -157,7 +157,7 @@ function AuthedLayout() {
         <AppSidebar />
         <div className="flex-1 flex flex-col min-w-0">
           <header
-            className="h-14 sm:h-16 flex items-center gap-2 sm:gap-3 border-b border-border/60 bg-card/70 backdrop-blur-md px-3 sm:px-6 sticky top-0 z-20"
+            className="min-h-[calc(3.5rem+env(safe-area-inset-top))] sm:min-h-[calc(4rem+env(safe-area-inset-top))] flex items-center gap-2 sm:gap-3 border-b border-border/60 bg-card/70 backdrop-blur-md px-3 sm:px-6 sticky top-0 z-20"
             style={{ paddingTop: "env(safe-area-inset-top)" }}
           >
             <SidebarTrigger className="shrink-0" />
@@ -207,7 +207,7 @@ function AuthedLayout() {
               variant="ghost"
               size="icon"
               onClick={() => window.dispatchEvent(new Event("open-command-palette"))}
-              className="md:hidden h-9 w-9 text-muted-foreground hover:text-foreground shrink-0"
+              className="md:hidden h-11 w-11 text-muted-foreground hover:text-foreground shrink-0"
               aria-label="Search"
             >
               <Search className="h-[18px] w-[18px]" />
@@ -224,7 +224,7 @@ function AuthedLayout() {
               </Link>
             </Button>
           </header>
-          <main id="main-content" tabIndex={-1} className="flex-1 pb-24 md:pb-10">
+          <main id="main-content" tabIndex={-1} className="flex-1 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-10">
             <div className="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8 pt-4 sm:pt-8">
               <WorkspaceAccessGate>
                 <Outlet />

@@ -136,7 +136,7 @@ function expiryReminder(data: UnknownRecord): RenderedEmail {
 }
 
 function genericNotification(email: OutboxEmail, data: UnknownRecord): RenderedEmail {
-  const subject = stringValue(email.subject, "Notification from Gabley").slice(0, 200);
+  const subject = stringValue(email.subject, stringValue(data.subject, "Notification from Gabley")).replace(/[\r\n]+/g," ").slice(0, 200);
   const body = stringValue(data.body, stripMarkup(email.html) || "You have a new notification.").slice(0, 10_000);
   const content = `<p style="white-space:pre-wrap;line-height:1.65">${escapeHtml(body)}</p>`;
   return { subject, html: layout(subject, content, subject), text: body };

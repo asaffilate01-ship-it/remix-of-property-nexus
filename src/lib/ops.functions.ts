@@ -26,7 +26,7 @@ export const fetchOpsData = createServerFn({ method: "GET" })
       supabase.from("leads").select("id, name, email, phone, status"),
       supabase.from("listings").select("id, title, listing_type, status, price"),
       supabase.from("work_order_visits").select("*").order("check_in_at", { ascending: false }).limit(500),
-      supabase.from("work_order_share_tokens").select("*").order("created_at", { ascending: false }).limit(200),
+      supabase.from("work_order_share_tokens").select("id,agency_id,work_order_id,contractor_name,created_at,created_by,expires_at,last_used_at,revoked_at").order("created_at", { ascending: false }).limit(200),
     ]);
     return {
       contacts: contacts.data ?? [],
@@ -40,7 +40,7 @@ export const fetchOpsData = createServerFn({ method: "GET" })
       leads: leads.data ?? [],
       listings: listings.data ?? [],
       visits: visits.data ?? [],
-      shareTokens: shareTokens.data ?? [],
+      shareTokens: (shareTokens.data ?? []).map(row=>({...row,token:"",contractor_email:null,contractor_phone:null})),
     };
   });
 

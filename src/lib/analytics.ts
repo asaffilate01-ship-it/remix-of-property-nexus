@@ -1,4 +1,5 @@
 import { hasConsent } from "@/lib/consent";
+import { analyticsPagePath,analyticsReferrerOrigin } from "@/lib/analytics-privacy";
 
 /**
  * Consent-gated analytics. Nothing is sent unless the visitor granted the
@@ -11,9 +12,10 @@ export function analyticsEnabled() {
 }
 
 export function trackPageView(path: string) {
-  if (!analyticsEnabled()) return;
+  const safePath=analyticsPagePath(path);
+  if (!safePath || !analyticsEnabled()) return;
   try {
-    const body = JSON.stringify({ type: "pageview", path, ref: document.referrer || null, ts: Date.now() });
+    const body = JSON.stringify({ type: "pageview", path:safePath, ref:analyticsReferrerOrigin(document.referrer), ts: Date.now() });
     if (navigator.sendBeacon) {
       navigator.sendBeacon(ENDPOINT!, new Blob([body], { type: "application/json" }));
     } else {

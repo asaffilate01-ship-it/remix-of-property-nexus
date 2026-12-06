@@ -1,120 +1,96 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useServerFn } from "@tanstack/react-start";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { BarChart3, Building2, Tag, Inbox, Wrench, ShieldCheck, Home, Banknote, Download } from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Building2, Tag, Inbox, Wrench, ShieldCheck, Home, Banknote, Download, RefreshCw, ArrowRight } from "lucide-react";
 import { PageHeader } from "@/components/PageHeader";
+import { listReportAgencies, fetchPortfolioReport, exportPortfolioReport, REPORT_EXPORTS } from "@/lib/reporting.functions";
+import { MaintenanceExpenditureReport } from "@/components/maintenance/MaintenanceExpenditureReport";
+import { ARREARS_BUCKETS } from "@/lib/reporting-integrity";
+import { currentLondonMonth } from "@/lib/owner-statement";
 import { toast } from "sonner";
 
-export const Route = createFileRoute("/_authenticated/reports")({
-  head: () => ({ meta: [{ title: "Reports — Gabley" }] }),
-  component: ReportsPage,
+export const Route=createFileRoute("/_authenticated/reports")({
+  head:()=>({meta:[{title:"Reports — Gabley"}]}),
+  component:ReportsRoute,
 });
+const money=(minor:number)=>new Intl.NumberFormat("en-GB",{style:"currency",currency:"GBP"}).format(minor/100);
+const labels:Record<typeof REPORT_EXPORTS[number],string>={properties:"Properties",listings:"Listings",tenancies:"Tenancies",leads:"Enquiries",work_orders:"Work orders",rent_schedule:"Rent charges"};
 
-function toCSV(rows: Array<Record<string, unknown>>): string {
-  if (rows.length === 0) return "";
-  const cols = Array.from(new Set(rows.flatMap((r) => Object.keys(r))));
-  const esc = (v: unknown) => {
-    if (v == null) return "";
-    const s = typeof v === "object" ? JSON.stringify(v) : String(v);
-    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
-  return [cols.join(","), ...rows.map((r) => cols.map((c) => esc(r[c])).join(","))].join("\n");
+function ReportsRoute(){
+  const {user,role}=Route.useRouteContext();
+  return <ReportsPage key={JSON.stringify([user.id,role])} userId={user.id}/>;
 }
-
-function downloadCSV(filename: string, rows: Array<Record<string, unknown>>) {
-  if (rows.length === 0) {
-    toast.info("Nothing to export");
-    return;
-  }
-  const blob = new Blob([toCSV(rows)], { type: "text/csv;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
-}
-
-async function exportTable(table: "properties" | "listings" | "tenancies" | "leads" | "work_orders" | "rent_schedule") {
-  const { data, error } = await supabase.from(table).select("*").limit(5000);
-  if (error) {
-    toast.error(error.message);
-    return;
-  }
-  downloadCSV(`${table}-${new Date().toISOString().slice(0, 10)}.csv`, (data ?? []) as Array<Record<string, unknown>>);
-}
-
-
-type Stat = { label: string; value: number | string; icon: typeof BarChart3; sub?: string };
-
-function ReportsPage() {
-  const [stats, setStats] = useState<Stat[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    (async () => {
-      const counts = await Promise.all([
-        supabase.from("properties").select("id", { count: "exact", head: true }),
-        supabase.from("listings").select("id", { count: "exact", head: true }),
-        supabase.from("tenancies").select("id", { count: "exact", head: true }).eq("status", "active"),
-        supabase.from("leads").select("id", { count: "exact", head: true }).neq("status", "closed_lost").neq("status", "closed_won"),
-        supabase.from("work_orders").select("id", { count: "exact", head: true }).in("status", ["open", "in_progress"]),
-        supabase.from("compliance_records").select("id", { count: "exact", head: true }).lt("expires_on", new Date().toISOString().slice(0, 10)),
-      ]);
-      const [props, lists, tens, leads, wos, expired] = counts.map((r) => r.count ?? 0);
-
-      const [{ data: rent }, { data: arr }] = await Promise.all([
-        supabase.from("rent_schedule").select("amount, paid_at").gte("due_date", new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().slice(0, 10)),
-        supabase.from("rent_schedule").select("amount").is("paid_at", null).lte("due_date", new Date().toISOString().slice(0, 10)),
-      ]);
-      const rentReceived = (rent ?? []).filter((r: any) => r.paid_at).reduce((s: number, r: any) => s + Number(r.amount ?? 0), 0);
-      const arrears = (arr ?? []).reduce((s: number, r: any) => s + Number(r.amount ?? 0), 0);
-
-      setStats([
-        { label: "Properties", value: props, icon: Building2 },
-        { label: "Live listings", value: lists, icon: Tag },
-        { label: "Active tenancies", value: tens, icon: Home },
-        { label: "Open leads", value: leads, icon: Inbox },
-        { label: "Open work orders", value: wos, icon: Wrench },
-        { label: "Expired compliance", value: expired, icon: ShieldCheck, sub: expired ? "Needs attention" : "All current" },
-        { label: "Rent received this month", value: `£${rentReceived.toLocaleString()}`, icon: Banknote },
-        { label: "Arrears outstanding", value: `£${arrears.toLocaleString()}`, icon: Banknote, sub: arrears ? "Overdue" : "Up to date" },
-      ]);
-      setLoading(false);
-    })();
-  }, []);
-
-  return (
-    <div className="space-y-6">
-      <PageHeader title="Reports" description="Portfolio at a glance — counts and cash flow from your live data." />
-
-      <Card className="border-0 shadow-card">
-        <CardContent className="p-4 flex flex-wrap items-center gap-2">
-          <div className="text-sm font-medium mr-2 flex items-center gap-2"><Download className="h-4 w-4" /> Export CSV</div>
-          {(["properties", "listings", "tenancies", "leads", "work_orders", "rent_schedule"] as const).map((t) => (
-            <Button key={t} size="sm" variant="outline" onClick={() => exportTable(t)}>{t.replace("_", " ")}</Button>
-          ))}
-        </CardContent>
-      </Card>
-
-
-      {loading ? (
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">{Array.from({ length: 8 }).map((_, i) => <Card key={i} className="animate-pulse"><CardContent className="h-24" /></Card>)}</div>
-      ) : (
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          {stats.map((s) => (
-            <Card key={s.label} className="border-0 shadow-card">
-              <CardContent className="p-4">
-                <div className="flex items-center justify-between mb-2"><div className="text-xs text-muted-foreground">{s.label}</div><s.icon className="h-4 w-4 opacity-40" /></div>
-                <div className="text-2xl font-bold">{s.value}</div>
-                {s.sub && <div className="text-xs text-muted-foreground mt-1">{s.sub}</div>}
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-      )}
-    </div>
-  );
+function ReportsPage({userId}:{userId:string}){
+  const list=useServerFn(listReportAgencies);
+  const fetchReport=useServerFn(fetchPortfolioReport);
+  const exportReport=useServerFn(exportPortfolioReport);
+  const active=useRef(false);
+  useEffect(()=>{active.current=true;return()=>{active.current=false;};},[]);
+  const [agencyChoice,setAgencyChoice]=useState("");
+  const [month,setMonth]=useState(currentLondonMonth);
+  const workspaces=useQuery({queryKey:["report-agencies",userId],queryFn:()=>list({}),retry:false,staleTime:30_000});
+  const agencies=workspaces.isError?[]:workspaces.data?.agencies??[];
+  const agencyId=agencies.some(a=>a.id===agencyChoice)?agencyChoice:agencies.length===1?agencies[0].id:"";
+  const validMonth=/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)&&month<=currentLondonMonth();
+  const report=useQuery({queryKey:["portfolio-report",userId,agencyId,month],queryFn:()=>fetchReport({data:{agencyId,month}}),enabled:!!agencyId&&validMonth&&!workspaces.isError,retry:false,staleTime:30_000});
+  const data=report.isError?undefined:report.data;
+  const exporter=useMutation({
+    mutationFn:({table,selected}:{table:typeof REPORT_EXPORTS[number];selected:string})=>exportReport({data:{table,agencyId:selected}}),
+    onSuccess:async result=>{
+      const {data:auth,error}=await supabase.auth.getUser();
+      if(!active.current||error||auth.user?.id!==userId)return;
+      if(!result.count){toast.info("No records to export");return;}
+      const blob=new Blob([result.csv],{type:"text/csv;charset=utf-8"});
+      const url=URL.createObjectURL(blob);
+      const a=document.createElement("a");
+      a.href=url;a.download=result.filename;document.body.appendChild(a);a.click();a.remove();
+      window.setTimeout(()=>URL.revokeObjectURL(url),1000);
+      toast.success(`${result.count} records exported`);
+    },
+    onError:()=>toast.error("Export unavailable. Check your access and try again."),
+  });
+  const counts=data?.counts;
+  const rent=data?.rent;
+  const tiles=counts?[
+    {label:"Managed properties",value:counts.properties,icon:Building2},
+    {label:"Published listings",value:counts.listings,icon:Tag},
+    {label:"Active tenancies",value:counts.tenancies,icon:Home},
+    {label:"Open enquiries",value:counts.leads,icon:Inbox},
+    {label:"Open work orders",value:counts.workOrders,icon:Wrench},
+    {label:"Past recorded expiry",value:counts.pastExpiry,icon:ShieldCheck},
+  ]:[];
+  return <div className="space-y-6">
+    <PageHeader title="Reports" description="Agency-level operational intelligence, rent charge allocations and maintenance expenditure." actions={<Button variant="outline" className="min-h-11 gap-2" disabled={workspaces.isFetching||report.isFetching||exporter.isPending} onClick={()=>{void workspaces.refetch();if(agencyId&&validMonth)void report.refetch();}}><RefreshCw className="h-4 w-4" aria-hidden="true"/> Refresh</Button>}/>
+    <Card><CardContent className="grid gap-4 p-4 sm:grid-cols-2 sm:p-6">
+      <div className="min-w-0 space-y-2"><Label htmlFor="report-agency">Agency</Label><Select value={agencyId} onValueChange={setAgencyChoice} disabled={!agencies.length||exporter.isPending}><SelectTrigger id="report-agency" className="min-h-11"><SelectValue placeholder={workspaces.isPending?"Loading agencies…":"Select an authorised agency"}/></SelectTrigger><SelectContent>{agencies.map(a=><SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>)}</SelectContent></Select></div>
+      <div className="space-y-2"><Label htmlFor="report-month">Reporting month</Label><Input id="report-month" type="month" className="min-h-11" value={month} max={currentLondonMonth()} onChange={e=>setMonth(e.target.value)}/>{!validMonth&&<p role="alert" className="text-xs text-destructive">Choose a current or earlier month.</p>}</div>
+      <p className="text-xs text-muted-foreground sm:col-span-2">Choose one agency. Records without verified agency attribution may be excluded. Monthly rent figures are allocations to charges due in the selected month, not bank receipts. Maintenance costs use the recorded completion month.</p>
+    </CardContent></Card>
+    {workspaces.isError?<Card role="alert"><CardContent className="space-y-3 p-6"><p>Unable to verify reporting access.</p><Button onClick={()=>void workspaces.refetch()}>Try again</Button></CardContent></Card>:workspaces.isPending?<p role="status">Verifying agency access…</p>:!agencyId?<Card><CardContent className="p-6 text-sm text-muted-foreground">{agencies.length?"Select an agency to view verified reports.":"No authorised agency is available."}</CardContent></Card>:!validMonth?null:report.isError?<Card role="alert"><CardContent className="space-y-3 p-6"><p>Unable to verify this report. No balances or counts are shown.</p><Button onClick={()=>void report.refetch()}>Try again</Button></CardContent></Card>:!data||!rent?<p role="status" className="rounded-xl border p-6 text-sm">Loading verified portfolio figures…</p>:<>
+      <p className="text-xs text-muted-foreground">{data.agency.name} · As at {new Date(data.generatedAt).toLocaleString("en-GB",{timeZone:"Europe/London"})} UK time</p>
+      <section aria-label="Rent charge allocations" className="space-y-3">
+        <h2 className="text-lg font-semibold">Rent charge allocations</h2>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">{[
+          {label:"Scheduled charges",value:money(rent.expectedMinor)},
+          {label:"Allocated to charges",value:money(rent.allocatedMinor)},
+          {label:"Unallocated charge balance",value:money(rent.outstandingMonthMinor)},
+          {label:"Overdue balance · all months",value:money(rent.overdueMinor)},
+        ].map(t=><Card key={t.label} className="border-0 shadow-card"><CardContent className="space-y-2 p-4"><div className="text-xs text-muted-foreground">{t.label}</div><div className="break-words text-xl font-bold tabular-nums sm:text-2xl">{t.value}</div></CardContent></Card>)}</div>
+        <Card><CardContent className="space-y-4 p-4 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="font-semibold">Arrears ageing</h3><p className="text-xs text-muted-foreground">{rent.overdueCount} overdue charges · today excluded</p></div><Button asChild variant="outline" className="min-h-11"><Link to="/arrears" search={{agencyId}}>Review arrears <ArrowRight aria-hidden="true" className="ml-2 h-4 w-4"/></Link></Button></div>
+          {ARREARS_BUCKETS.map(bucket=><div key={bucket} className="space-y-1.5"><div className="flex justify-between gap-2 text-sm"><span>{bucket}</span><span className="font-medium tabular-nums">{money(rent.ageing[bucket])}</span></div><div className="h-2 overflow-hidden rounded-full bg-muted" aria-hidden="true"><div className="h-full rounded-full bg-primary" style={{width:`${rent.overdueMinor?rent.ageing[bucket]/rent.overdueMinor*100:0}%`}}/></div></div>)}
+        </CardContent></Card>
+      </section>
+      <MaintenanceExpenditureReport key={agencyId+":"+month} userId={userId} agencyId={agencyId} month={month}/>
+      <section aria-label="Operational metrics" className="space-y-3"><h2 className="text-lg font-semibold">Operational overview</h2><div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">{tiles.map(t=><Card key={t.label} className="border-0 shadow-card"><CardContent className="space-y-2 p-4"><t.icon className="h-5 w-5 text-muted-foreground" aria-hidden="true"/><div className="text-xs text-muted-foreground">{t.label}</div><div className="text-2xl font-bold tabular-nums">{t.value}</div></CardContent></Card>)}</div></section>
+      <Card><CardContent className="space-y-3 p-4 sm:p-6"><h2 className="flex items-center gap-2 font-semibold"><Download className="h-4 w-4" aria-hidden="true"/> Operational CSV exports</h2><p className="text-sm text-muted-foreground">Exports contain approved operational columns for the selected agency across all dates (maximum 5,000 rows per export; larger exports are rejected rather than truncated). Tenant names, contact details, addresses, notes and documents are excluded. Keep downloaded files private.</p><div className="flex flex-wrap gap-2">{REPORT_EXPORTS.map(table=><Button key={table} variant="outline" className="min-h-11" disabled={exporter.isPending||report.isFetching} onClick={()=>exporter.mutate({table,selected:agencyId})}>{exporter.isPending&&exporter.variables?.table===table?"Exporting…":labels[table]}</Button>)}</div></CardContent></Card>
+    </>}
+  </div>;
 }
