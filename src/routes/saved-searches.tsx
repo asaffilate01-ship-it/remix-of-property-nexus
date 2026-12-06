@@ -113,12 +113,12 @@ function SavedSearchesPage() {
   return (
     <div className="min-h-screen flex flex-col">
       <PublicHeader />
-      <main className="flex-1">
+      <main id="main-content" className="flex-1">
         <section className="brand-gradient">
           <div className="container mx-auto px-4 py-10 md:py-14 text-white">
             <div className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-xs backdrop-blur mb-3"><Bookmark className="h-3 w-3" /> Pick up where you left off</div>
             <h1 className="font-display text-3xl md:text-4xl font-bold tracking-tight">Saved searches</h1>
-            <p className="text-white/85 mt-2 max-w-2xl">Keep useful property filters in one place and re-run them in a tap.</p>
+            <p className="text-white/85 mt-2 max-w-2xl">Keep useful property filters in one place and re-run them in a tap.</p><Button asChild variant="secondary" className="mt-3 min-h-11"><Link to="/saved-properties">View saved properties</Link></Button>
             {!user && !loading && (
               <div className="mt-4 inline-flex items-center gap-2 rounded-md bg-white/10 px-3 py-2 text-sm backdrop-blur">
                 <Cloud className="h-4 w-4" /> Sign in to sync your searches across devices.

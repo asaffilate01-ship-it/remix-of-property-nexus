@@ -10,6 +10,7 @@ export const Route = createFileRoute("/robots.txt")({
           "User-agent: *",
           "Allow: /",
           "Disallow: /auth",
+          "Disallow: /saved-properties",
           "Disallow: /dashboard",
           "Disallow: /settings",
           "Disallow: /visit/",

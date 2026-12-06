@@ -8,19 +8,25 @@ export function useAuth() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const { data: sub } = supabase.auth.onAuthStateChange((event, s) => {
-      setSession(s);
-      setUser(s?.user ?? null);
-      if (event === "SIGNED_OUT") {
-        setLoading(false);
-      }
-    });
-    supabase.auth.getSession().then(({ data }) => {
-      setSession(data.session);
-      setUser(data.session?.user ?? null);
+    let active=true;
+    let revision=0;
+    const apply=(value:Session|null)=>{
+      if(!active)return;
+      setSession(value);
+      setUser(value?.user??null);
       setLoading(false);
+    };
+    const {data:sub}=supabase.auth.onAuthStateChange((_event,s)=>{
+      revision++;
+      apply(s);
     });
-    return () => sub.subscription.unsubscribe();
+    const initialRevision=revision;
+    void supabase.auth.getSession().then(({data,error})=>{
+      if(active&&revision===initialRevision)apply(error?null:data.session);
+    }).catch(()=>{
+      if(active&&revision===initialRevision)apply(null);
+    });
+    return ()=>{active=false;sub.subscription.unsubscribe();};
   }, []);
 
   return { session, user, loading };

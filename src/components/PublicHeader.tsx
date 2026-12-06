@@ -19,6 +19,7 @@ const groups: Group[] = [
       { to: "/property-for-sale", label: "Property for sale", desc: "Search homes to buy", icon: Building2 },
       { to: "/property-to-rent", label: "Property to rent", desc: "Search homes to rent", icon: Search },
       { to: "/property-matches", label: "Property matching", desc: "Compare homes against your requirements", icon: Search },
+      { to: "/saved-properties", label: "Saved properties", desc: "Review and compare your shortlist", icon: Bookmark },
       { to: "/saved-searches", label: "Saved searches", desc: "Keep and re-run useful filters", icon: Bookmark },
       { to: "/area-guides", label: "Area guides", desc: "Schools, transport, prices", icon: MapPin },
       { to: "/blog", label: "Blog & insight", desc: "Market data, compliance, product news", icon: BookOpen },
