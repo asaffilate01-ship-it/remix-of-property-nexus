@@ -626,3 +626,15 @@ test("direct OpenAI adapter bounds output, disables response storage and does no
   });
   assert.equal(response.status,429);assert.equal(calls,1);
 });
+
+
+import {homeSearchFilters,describeHomeFilters} from "../src/lib/home-search.ts";
+test("homepage search hands off exact categories, location and supported radius",()=>{
+  assert.deepEqual(homeSearchFilters({category:"sale",location:"  LU1 2aa ",radius:5}),{category:"sale",postcode:"LU1 2AA",radius:5});
+  assert.deepEqual(homeSearchFilters({category:"rent",location:" Manchester ",radius:0}),{category:"rent",city:"Manchester"});
+  assert.deepEqual(homeSearchFilters({category:"commercial",location:"",radius:0}),{category:"commercial"});
+  assert.throws(()=>homeSearchFilters({category:"hmo",location:"",radius:5}),/location/);
+  assert.throws(()=>homeSearchFilters({category:"rent",location:"Luton, (x)",radius:0}),/town or postcode/);
+  assert.throws(()=>homeSearchFilters({category:"sale",location:"Luton",radius:100}),/radius/);
+  assert.deepEqual(describeHomeFilters({category:"rent",city:"Luton",max_price:1200,beds:2,features:["Parking"],q:"station"}),["To rent","Town: Luton","Max £1,200","2+ bedrooms","Feature: Parking","Keyword: station"]);
+});

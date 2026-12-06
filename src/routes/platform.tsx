@@ -51,7 +51,7 @@ function Landing() {
                 <span className="block text-[oklch(0.45_0.10_165)]"> calm workspace.</span>
               </h1>
               <p className="text-base sm:text-lg text-muted-foreground mb-8 max-w-xl leading-relaxed">
-                Sales, lettings, HMO and commercial — one CRM, one marketplace, one compliance engine. Replace Reapit, Alto and a stack of spreadsheets.
+                Sales, lettings, HMO and commercial — one CRM, one marketplace, one compliance engine. Bring your property operations into one workspace.
               </p>
               <div className="flex flex-col sm:flex-row gap-3">
                 <Button asChild size="lg" className="shadow-xl shadow-primary/20">
@@ -91,7 +91,7 @@ function Landing() {
                     <div className="w-10 h-10 rounded-full border-2 border-card bg-primary/35" />
                   </div>
                   <div className="min-w-0">
-                    <p className="font-display text-sm font-bold text-foreground">Join 450+ modern agencies</p>
+                    <p className="font-display text-sm font-bold text-foreground">Built for modern agencies</p>
                     <p className="text-xs text-muted-foreground truncate">Elevating property management standards</p>
                   </div>
                 </div>

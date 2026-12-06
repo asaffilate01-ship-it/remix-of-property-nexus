@@ -289,13 +289,15 @@ export const fetchListings = createServerFn({ method: "GET" })
 
 export const fetchMarketplaceMeta = createServerFn({ method: "GET" }).handler(async () => {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  const [{ count: total }, { data: cities }, { count: agencyCount }, { data: featured }] = await Promise.all([
+  const [totalResult, cityResult, agencyResult, featuredResult] = await Promise.all([
     supabaseAdmin.from("listings").select("id", { count: "exact", head: true }).in("status", ["published", "under_offer", "let_agreed"]).eq("marketplace_publish", true),
     supabaseAdmin.from("listings").select("city, cover_image").not("city", "is", null).in("status", ["published", "under_offer", "let_agreed"]).eq("marketplace_publish", true).limit(1000),
     supabaseAdmin.from("agencies").select("id", { count: "exact", head: true }).eq("is_published", true),
     supabaseAdmin.from("agencies").select("id, name, slug, logo_url, city").eq("is_published", true).limit(8),
   ]);
-  const cityRows = cities ?? [];
+  if(totalResult.error||totalResult.count===null||cityResult.error||agencyResult.error||agencyResult.count===null||featuredResult.error)throw new Error("Marketplace information is temporarily unavailable.");
+  const total=totalResult.count,agencyCount=agencyResult.count,featured=featuredResult.data;
+  const cityRows = cityResult.data ?? [];
   const cityCount = new Set(cityRows.map((c) => (c.city ?? "").trim().toLowerCase()).filter(Boolean)).size;
   const counts = new Map<string, { name: string; count: number; cover: string | null }>();
   for (const r of cityRows) {
@@ -317,9 +319,10 @@ export const fetchMarketplaceMeta = createServerFn({ method: "GET" }).handler(as
       })),
   );
   return {
-    total: total ?? 0,
+    total,
     cityCount,
-    agencyCount: agencyCount ?? 0,
+    citySampleLimited:cityRows.length>=1000,
+    agencyCount,
     featured: (featured ?? []).map((agency) => ({
       ...agency,
       logo_url: safeExternalUrl(agency.logo_url),
@@ -497,7 +500,7 @@ export const submitLead = createServerFn({ method: "POST" })
   }))
   .handler(async ({ data }) => {
     const { enforceRateLimit } = await import("./rate-limit.server");
-    await enforceRateLimit("submit_lead", 5, 600);
+    await enforceRateLimit("submit_lead", 5, 600, undefined, true);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const listing = await getPublicListingRecipient(supabaseAdmin, data.listing_id);
     const { error } = await supabaseAdmin.from("leads").insert({
@@ -524,7 +527,7 @@ export const submitContactEnquiry = createServerFn({ method: "POST" })
   }))
   .handler(async ({ data }) => {
     const { enforceRateLimit } = await import("./rate-limit.server");
-    await enforceRateLimit("contact_enquiry", 3, 900);
+    await enforceRateLimit("contact_enquiry", 3, 900, undefined, true);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const topic = data.topic.replace(/_/g, " ");
     const context = [
@@ -560,7 +563,7 @@ export const submitValuationEnquiry = createServerFn({ method: "POST" })
   }))
   .handler(async ({ data }) => {
     const { enforceRateLimit } = await import("./rate-limit.server");
-    await enforceRateLimit("valuation_enquiry", 3, 900);
+    await enforceRateLimit("valuation_enquiry", 3, 900, undefined, true);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const message = [
       "Valuation callback requested",
@@ -596,7 +599,7 @@ export const submitOffer = createServerFn({ method: "POST" })
   }))
   .handler(async ({ data }) => {
     const { enforceRateLimit } = await import("./rate-limit.server");
-    await enforceRateLimit("submit_offer", 5, 600);
+    await enforceRateLimit("submit_offer", 5, 600, undefined, true);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const listing = await getPublicListingRecipient(supabaseAdmin, data.listing_id);
     const { error } = await supabaseAdmin.from("offers").insert({
