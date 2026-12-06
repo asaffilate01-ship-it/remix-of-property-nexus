@@ -120,17 +120,13 @@ export function contextToPrompt(ctx: CopilotContext): string {
 export async function callCopilotModel(
   messages: Array<{ role: "system" | "user" | "assistant"; content: string }>,
 ): Promise<string> {
-  const apiKey = process.env.LOVABLE_API_KEY;
-  if (!apiKey) throw new Error("LOVABLE_API_KEY is not configured.");
-  const res = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
-    method: "POST",
-    signal: AbortSignal.timeout(30_000),
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-    body: JSON.stringify({ model: "google/gemini-3-flash-preview", messages, temperature: 0.3 }),
-  });
+  const { configuredAiProvider, requestAiCompletion } = await import("./ai-provider.server");
+  const provider = configuredAiProvider("copilot");
+  if (!provider) throw new Error("AI provider is not configured or is disabled.");
+  const res = await requestAiCompletion(provider, "copilot", { messages, temperature: 0.3 });
   if (!res.ok) {
     if (res.status === 429) throw new Error("AI rate limit reached. Try again shortly.");
-    if (res.status === 402) throw new Error("AI credits exhausted. Top up in Settings → Workspace → Usage.");
+    if (res.status === 402) throw new Error("AI provider quota or billing limit reached. Contact your workspace administrator.");
     console.error("[copilot] provider request failed", res.status);
     throw new Error(`AI request failed (${res.status}).`);
   }
