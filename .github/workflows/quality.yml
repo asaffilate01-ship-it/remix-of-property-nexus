@@ -23,6 +23,10 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Verify native CLI and TypeScript lint tooling load
+        run: |
+          npx --no-install cap --version
+          node --input-type=module -e 'import tseslint from "typescript-eslint"; if(!tseslint.configs)throw Error("TypeScript lint tooling unavailable"); console.log("TypeScript lint tooling loaded")'
       - run: npm run check
       - run: npm audit --omit=dev --audit-level=high
       - name: Capture complete dependency audit (diagnostic)
