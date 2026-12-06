@@ -3,6 +3,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 import { collectPages } from "./portfolio-summary";
 import { canAlertForCriteria } from "./saved-search-matching";
+import {createSearchArea,isSearchArea} from "./search-area";
 
 const criteriaSchema = z.record(z.string(), z.unknown());
 
@@ -27,6 +28,8 @@ export const saveSearch = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     if(data.alert_push)throw new Error("Push alerts are not configured.");
+    if(data.polygon!=null)throw new Error("Legacy map boundaries must be redrawn in the marketplace.");
+    if(data.criteria.map_area!=null){if(!isSearchArea(data.criteria.map_area))throw new Error("Invalid map area.");data.criteria.map_area=createSearchArea(data.criteria.map_area);}
     if(data.alert_email&&(data.polygon||!canAlertForCriteria(data.criteria)))throw new Error("Email alerts are not available for these search criteria.");
     const { data: ins, error } = await context.supabase
       .from("saved_searches")

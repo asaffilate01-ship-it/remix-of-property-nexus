@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import {validAreaBounds,validAreaPolygon,searchAreaContains} from "@/lib/search-area";
 import { joinSavedProperties,shortlistPageInfo,assertSavedPropertyAccount } from "@/lib/saved-property-review";
 import { extractListingPhotoPath } from "@/lib/listing-photos";
 import { safeExternalUrl } from "@/lib/url-safety";
@@ -51,19 +52,6 @@ function haversineMiles(a: { lat: number; lng: number }, b: { lat: number; lng: 
   const dLng = toRad(b.lng - a.lng);
   const s = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLng / 2) ** 2;
   return 2 * R * Math.asin(Math.sqrt(s));
-}
-
-function pointInPolygon(lat: number, lng: number, poly: { lat: number; lng: number }[]): boolean {
-  let inside = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const yi = poly[i].lat;
-    const xi = poly[i].lng;
-    const yj = poly[j].lat;
-    const xj = poly[j].lng;
-    const intersects = yi > lat !== yj > lat && lng < ((xj - xi) * (lat - yi)) / (yj - yi) + xi;
-    if (intersects) inside = !inside;
-  }
-  return inside;
 }
 
 function getRoomRents(rooms: unknown): number[] {
@@ -153,14 +141,15 @@ export const fetchListings = createServerFn({ method: "GET" })
     sort: sortSchema,
     agency_id: z.string().uuid().optional(),
     bbox: z
-      .object({ north: z.number().min(-90).max(90), south: z.number().min(-90).max(90), east: z.number().min(-180).max(180), west: z.number().min(-180).max(180) }).refine(b=>b.north>=b.south,"Invalid map bounds")
+      .object({ north: z.number().min(-90).max(90), south: z.number().min(-90).max(90), east: z.number().min(-180).max(180), west: z.number().min(-180).max(180) }).refine(validAreaBounds,"Invalid map bounds")
       .optional(),
     polygon: z
       .array(z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) }))
       .min(3)
-      .max(500)
+      .max(64)
+      .refine(validAreaPolygon,"Invalid drawn area")
       .optional(),
-  }).refine(v=>v.min_price===undefined||v.max_price===undefined||v.min_price<=v.max_price,"Minimum price exceeds maximum price").optional())
+  }).refine(v=>v.min_price===undefined||v.max_price===undefined||v.min_price<=v.max_price,"Minimum price exceeds maximum price").refine(v=>!(v.bbox&&v.polygon),"Choose one map area").optional())
   .handler(async ({ data }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
@@ -244,28 +233,9 @@ export const fetchListings = createServerFn({ method: "GET" })
       listings = listings.filter(l => hasMarketplaceFeatures(l.features, required));
     }
 
-    // Map viewport ("search this area") filter
-    if (data?.bbox) {
-      const b = data.bbox;
-      listings = listings.filter((l) => {
-        const lat = l.latitude != null ? Number(l.latitude) : null;
-        const lng = l.longitude != null ? Number(l.longitude) : null;
-        if (lat == null || lng == null) return false;
-        const inLng = b.west <= b.east ? lng >= b.west && lng <= b.east : lng >= b.west || lng <= b.east;
-        return lat >= b.south && lat <= b.north && inLng;
-      });
-    }
-
-    // Draw-a-search polygon filter (ray casting)
-    if (data?.polygon && data.polygon.length >= 3) {
-      const poly = data.polygon;
-      listings = listings.filter((l) => {
-        const lat = l.latitude != null ? Number(l.latitude) : null;
-        const lng = l.longitude != null ? Number(l.longitude) : null;
-        if (lat == null || lng == null) return false;
-        return pointInPolygon(lat, lng, poly);
-      });
-    }
+    // Both discovery and saved-search notifications use the same validated boundary predicate.
+    if(data?.bbox){const bounds=data.bbox;listings=listings.filter(l=>searchAreaContains({kind:"viewport",bounds},l.latitude,l.longitude));}
+    if(data?.polygon){const points=data.polygon;listings=listings.filter(l=>searchAreaContains({kind:"polygon",points},l.latitude,l.longitude));}
 
     // Distance filter + annotation
     const resolvedCentroid: { lat: number; lng: number; label: string } | null = centroid;

@@ -685,3 +685,32 @@ test("shortlist requests reject stale account identities",()=>{
  assert.throws(()=>assertSavedPropertyAccount("account-a","account-b"),/account changed/);
  assert.throws(()=>assertSavedPropertyAccount("",""),/account changed/);
 });
+
+
+import {createSearchArea,isSearchArea,searchAreaContains,MAX_SEARCH_AREA_POINTS,type SearchArea} from "../src/lib/search-area.ts";
+import {compileSavedSearchMatcher} from "../src/lib/saved-search-matching.ts";
+test("saved map geometry is bounded, inclusive and rejects malformed boundaries",()=>{
+ const box=createSearchArea({kind:"viewport",bounds:{north:52,south:51,east:0,west:-1}});
+ assert.ok(searchAreaContains(box,51,-1));
+ assert.ok(searchAreaContains(box,51.5,-.5));
+ assert.equal(searchAreaContains(box,null,-.5),false);
+ assert.equal(searchAreaContains(box,51.5,1),false);
+ const wrapped=createSearchArea({kind:"viewport",bounds:{north:52,south:51,east:-170,west:170}});
+ assert.ok(searchAreaContains(wrapped,51.5,-175));assert.equal(searchAreaContains(wrapped,51.5,0),false);
+ const shape=createSearchArea({kind:"polygon",points:[{lat:51,lng:-1},{lat:51,lng:0},{lat:52,lng:0}]});
+ assert.ok(searchAreaContains(shape,51.2,-.3));assert.ok(searchAreaContains(shape,51,-.5));assert.equal(searchAreaContains(shape,51.9,-.9),false);
+ assert.equal(isSearchArea({kind:"polygon",points:[{lat:51,lng:-1},{lat:52,lng:0},{lat:51,lng:0},{lat:52,lng:-1}]}),false);
+ assert.equal(isSearchArea({kind:"polygon",points:Array(MAX_SEARCH_AREA_POINTS+1).fill({lat:51,lng:0})}),false);
+ assert.equal(isSearchArea({kind:"viewport",bounds:{north:51,south:51,east:0,west:-1}}),false);
+ assert.equal(isSearchArea({kind:"viewport",bounds:{north:100,south:51,east:0,west:-1}}),false);
+});
+test("map-area saved alerts match the same boundary and do not broaden invalid criteria",()=>{
+ const area:SearchArea={kind:"viewport",bounds:{north:52,south:51,east:0,west:-1}};
+ const criteria={category:"sale",max_price:350000,map_area:area};
+ const matches=compileSavedSearchMatcher(criteria);
+ assert.ok(matches);
+ const row={purpose:"sale",price:300000,latitude:51.5,longitude:-.5};
+ assert.ok(matches(row));assert.equal(matches({...row,longitude:1}),false);assert.equal(matches({...row,latitude:null}),false);assert.equal(matches({...row,price:400000}),false);
+ assert.equal(compileSavedSearchMatcher({...criteria,radius:5}),null);
+ assert.equal(compileSavedSearchMatcher({...criteria,map_area:{kind:"polygon",points:[]}}),null);
+});
