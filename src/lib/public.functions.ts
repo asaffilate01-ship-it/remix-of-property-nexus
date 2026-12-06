@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { joinSavedProperties,shortlistPageInfo } from "@/lib/saved-property-review";
+import { joinSavedProperties,shortlistPageInfo,assertSavedPropertyAccount } from "@/lib/saved-property-review";
 import { extractListingPhotoPath } from "@/lib/listing-photos";
 import { safeExternalUrl } from "@/lib/url-safety";
 import { literalMarketplaceTerm, hasMarketplaceFeatures } from "@/lib/ai-property-search";
@@ -348,8 +348,9 @@ export const fetchMarketplaceMeta = createServerFn({ method: "GET" }).handler(as
 // client before hydrating only fields already allowed in public marketplace results.
 export const listSavedProperties=createServerFn({method:"POST"})
  .middleware([requireSupabaseAuth])
- .validator(z.object({page:z.number().int().min(1).max(MARKETPLACE_MAX_PAGE)}).strict())
+ .validator(z.object({page:z.number().int().min(1).max(MARKETPLACE_MAX_PAGE),expected_user_id:z.string().uuid()}).strict())
  .handler(async({data,context})=>{
+   assertSavedPropertyAccount(context.userId,data.expected_user_id);
    const window=marketplacePageWindow(data.page);
    const refs=await context.supabase.from("saved_listings").select("listing_id,created_at",{count:"exact"})
      .eq("user_id",context.userId).order("created_at",{ascending:false}).order("listing_id").range(window.from,window.to);
@@ -369,11 +370,12 @@ export const listSavedProperties=createServerFn({method:"POST"})
    return {...info,items:joinSavedProperties(refs.data,published),checkedAt:new Date().toISOString()};
  });
 
-const savedListingInput=z.object({listing_id:z.string().uuid()}).strict();
+const savedListingInput=z.object({listing_id:z.string().uuid(),expected_user_id:z.string().uuid()}).strict();
 export const getSavedPropertyState=createServerFn({method:"POST"})
  .middleware([requireSupabaseAuth])
  .validator(savedListingInput)
  .handler(async({data,context})=>{
+   assertSavedPropertyAccount(context.userId,data.expected_user_id);
    const row=await context.supabase.from("saved_listings").select("listing_id").eq("user_id",context.userId).eq("listing_id",data.listing_id).maybeSingle();
    if(row.error)throw new Error("Unable to verify saved property.");
    return {saved:!!row.data};
@@ -383,6 +385,7 @@ export const setSavedProperty=createServerFn({method:"POST"})
  .middleware([requireSupabaseAuth])
  .validator(savedListingInput.extend({saved:z.boolean()}).strict())
  .handler(async({data,context})=>{
+   assertSavedPropertyAccount(context.userId,data.expected_user_id);
    const db=context.supabase;
    const read=()=>db.from("saved_listings").select("listing_id").eq("user_id",context.userId).eq("listing_id",data.listing_id).maybeSingle();
    const before=await read();

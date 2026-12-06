@@ -664,7 +664,7 @@ test("tenant repair drafts require explicit context and retry identity includes 
 });
 
 
-import {joinSavedProperties,shortlistPageInfo,askingPriceDifference} from "../src/lib/saved-property-review.ts";
+import {joinSavedProperties,shortlistPageInfo,askingPriceDifference,assertSavedPropertyAccount} from "../src/lib/saved-property-review.ts";
 test("saved properties preserve account reference order and never fill unavailable items with private details",()=>{
  const refs=[{listing_id:"b",created_at:"2026-12-06"},{listing_id:"a",created_at:"2026-12-05"},{listing_id:"missing",created_at:"2026-12-04"}];
  const data=joinSavedProperties(refs,[{id:"a",title:"A"},{id:"b",title:"B"},{id:"unrelated",title:"Never include"}]);
@@ -678,4 +678,10 @@ test("asking price differences are limited to like-for-like recorded GBP residen
  const b={...a,price:285000};
  assert.deepEqual(askingPriceDifference(a,b),{differenceMinor:-1500000,percent:-5});
  for(const patch of [{price:null},{currency:"EUR"},{price_qualifier:"poa"},{price_qualifier:"guide_price"},{purpose:"rent"},{listing_type:"rent"},{is_hmo:true},{propertyType:"commercial"},{propertyType:"flat"}])assert.equal(askingPriceDifference(a,{...b,...patch}),null);
+});
+
+test("shortlist requests reject stale account identities",()=>{
+ assert.doesNotThrow(()=>assertSavedPropertyAccount("account-a","account-a"));
+ assert.throws(()=>assertSavedPropertyAccount("account-a","account-b"),/account changed/);
+ assert.throws(()=>assertSavedPropertyAccount("",""),/account changed/);
 });

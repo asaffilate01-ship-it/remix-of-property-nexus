@@ -14,7 +14,7 @@ export function SaveListingButton({listingId,listingTitle,variant="outline",size
   const read=useServerFn(getSavedPropertyState),write=useServerFn(setSavedProperty);
   const uid=auth.user?.id??null;
   const key=["saved-property-state",uid,listingId] as const;
-  const query=useQuery({queryKey:key,queryFn:()=>read({data:{listing_id:listingId}}),enabled:!!uid&&!auth.loading,staleTime:30_000,retry:false});
+  const query=useQuery({queryKey:key,queryFn:()=>{if(!uid)throw new Error("Sign in required.");return read({data:{listing_id:listingId,expected_user_id:uid}});},enabled:!!uid&&!auth.loading,staleTime:30_000,retry:false});
   const saved=!!uid&&!query.isError&&query.data?.saved===true;
   const [busy,setBusy]=useState(false),lock=useRef(false);
   async function toggle(){
@@ -24,7 +24,7 @@ export function SaveListingButton({listingId,listingTitle,variant="outline",size
     if(!query.data||query.isFetching)return;
     lock.current=true;setBusy(true);
     try{
-      const result=await write({data:{listing_id:listingId,saved:!saved}});
+      const result=await write({data:{listing_id:listingId,saved:!saved,expected_user_id:uid}});
       qc.setQueryData(key,result);
       toast.success(result.saved?"Property saved":"Removed from shortlist");
     }catch{toast.error("Could not confirm your shortlist change. Try again.");}

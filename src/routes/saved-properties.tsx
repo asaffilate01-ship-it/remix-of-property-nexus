@@ -30,13 +30,13 @@ function Shortlist({userId}:{userId:string}){
  const [page,setPage]=useState(1),[selected,setSelected]=useState<string[]>([]),[compareOpen,setCompareOpen]=useState(false),[removing,setRemoving]=useState<string|null>(null);
  const lock=useRef(false),results=useRef<HTMLDivElement>(null);
  const key=["saved-properties",userId] as const;
- const query=useQuery({queryKey:[...key,page],queryFn:()=>read({data:{page}}),retry:false,staleTime:0,gcTime:0,refetchOnWindowFocus:true});
+ const query=useQuery({queryKey:[...key,page],queryFn:()=>read({data:{page,expected_user_id:userId}}),retry:false,staleTime:0,gcTime:0,refetchOnWindowFocus:true});
  const data=query.isError?undefined:query.data;
  async function remove(id:string){
    if(lock.current)return;
    lock.current=true;setRemoving(id);
    try{
-     const result=await write({data:{listing_id:id,saved:false}});
+     const result=await write({data:{listing_id:id,saved:false,expected_user_id:userId}});
      if(result.saved)throw Error("Removal not confirmed");
      qc.setQueryData(["saved-property-state",userId,id],result);
      setSelected(items=>items.filter(item=>item!==id));

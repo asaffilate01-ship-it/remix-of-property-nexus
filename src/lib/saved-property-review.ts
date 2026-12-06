@@ -21,3 +21,8 @@ export function askingPriceDifference(previous:PriceBasis,current:PriceBasis){
   if(!Number.isSafeInteger(from)||!Number.isSafeInteger(to)||from<=0||to<=0)return null;
   return {differenceMinor:to-from,percent:(to-from)/from*100};
 }
+
+/** A client account hint is a precondition, never the authorization source. */
+export function assertSavedPropertyAccount(authenticatedUserId:string,expectedUserId:string){
+ if(!authenticatedUserId||authenticatedUserId!==expectedUserId)throw new Error("Your account changed. Refresh and try again.");
+}
