@@ -1,5 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { joinSavedProperties,shortlistPageInfo } from "@/lib/saved-property-review";
 import { extractListingPhotoPath } from "@/lib/listing-photos";
 import { safeExternalUrl } from "@/lib/url-safety";
 import { literalMarketplaceTerm, hasMarketplaceFeatures } from "@/lib/ai-property-search";
@@ -341,6 +343,67 @@ export const fetchMarketplaceMeta = createServerFn({ method: "GET" }).handler(as
     topCities,
   };
 });
+
+// Private shortlist: verify the signed-in user's saved references with their RLS-scoped
+// client before hydrating only fields already allowed in public marketplace results.
+export const listSavedProperties=createServerFn({method:"POST"})
+ .middleware([requireSupabaseAuth])
+ .validator(z.object({page:z.number().int().min(1).max(MARKETPLACE_MAX_PAGE)}).strict())
+ .handler(async({data,context})=>{
+   const window=marketplacePageWindow(data.page);
+   const refs=await context.supabase.from("saved_listings").select("listing_id,created_at",{count:"exact"})
+     .eq("user_id",context.userId).order("created_at",{ascending:false}).order("listing_id").range(window.from,window.to);
+   if(refs.error||refs.count===null||!refs.data)throw new Error("Unable to verify your shortlist.");
+   if(refs.data.length<Math.min(window.size,Math.max(0,refs.count-window.from)))throw new Error("Your shortlist changed. Refresh and try again.");
+   const info=shortlistPageInfo(data.page,refs.count);
+   if(!refs.data.length)return {...info,items:[],checkedAt:new Date().toISOString()};
+   const {supabaseAdmin}=await import("@/integrations/supabase/client.server");
+   const rows=await supabaseAdmin.from("listings")
+     .select("id,slug,title,listing_type,purpose,price,price_qualifier,currency,bedrooms,bathrooms,city,cover_image,is_hmo,created_at,verified,photos_verified,status,rooms,properties(property_type)")
+     .in("id",refs.data.map(row=>row.listing_id)).eq("marketplace_publish",true).in("status",["published","under_offer","let_agreed"]);
+   if(rows.error||!rows.data)throw new Error("Unable to verify current public listing details.");
+   const published=await Promise.all(rows.data.map(async row=>{
+     const {rooms:_rooms,properties,...listing}=withDisplayPrice(row);
+     return {...listing,propertyType:properties?.property_type??null,cover_image:await signListingPhotoValue(supabaseAdmin,listing.cover_image)};
+   }));
+   return {...info,items:joinSavedProperties(refs.data,published),checkedAt:new Date().toISOString()};
+ });
+
+const savedListingInput=z.object({listing_id:z.string().uuid()}).strict();
+export const getSavedPropertyState=createServerFn({method:"POST"})
+ .middleware([requireSupabaseAuth])
+ .validator(savedListingInput)
+ .handler(async({data,context})=>{
+   const row=await context.supabase.from("saved_listings").select("listing_id").eq("user_id",context.userId).eq("listing_id",data.listing_id).maybeSingle();
+   if(row.error)throw new Error("Unable to verify saved property.");
+   return {saved:!!row.data};
+ });
+
+export const setSavedProperty=createServerFn({method:"POST"})
+ .middleware([requireSupabaseAuth])
+ .validator(savedListingInput.extend({saved:z.boolean()}).strict())
+ .handler(async({data,context})=>{
+   const db=context.supabase;
+   const read=()=>db.from("saved_listings").select("listing_id").eq("user_id",context.userId).eq("listing_id",data.listing_id).maybeSingle();
+   const before=await read();
+   if(before.error)throw new Error("Unable to verify saved property.");
+   if(!!before.data===data.saved)return {saved:data.saved};
+   const {enforceRateLimit}=await import("./rate-limit.server");
+   await enforceRateLimit("saved_property_change",120,600,context.userId,true);
+   if(data.saved){
+     const {supabaseAdmin}=await import("@/integrations/supabase/client.server");
+     const publicRow=await supabaseAdmin.from("listings").select("id").eq("id",data.listing_id).eq("marketplace_publish",true).in("status",["published","under_offer","let_agreed"]).maybeSingle();
+     if(publicRow.error||!publicRow.data)throw new Error("This property is not currently publicly available.");
+     const saved=await db.from("saved_listings").insert({listing_id:data.listing_id,user_id:context.userId});
+     if(saved.error){const recovered=await read();if(recovered.error||!recovered.data)throw new Error("Unable to confirm saved property.");}
+   }else{
+     const removed=await db.from("saved_listings").delete().eq("user_id",context.userId).eq("listing_id",data.listing_id);
+     if(removed.error)throw new Error("Unable to remove saved property.");
+   }
+   const result=await read();
+   if(result.error||!!result.data!==data.saved)throw new Error("Unable to confirm shortlist change. Refresh and try again.");
+   return {saved:data.saved};
+ });
 
 // Compare only current public listings; do not fetch private records, room data or contact details.
 export const fetchComparisonListings = createServerFn({ method: "GET" })

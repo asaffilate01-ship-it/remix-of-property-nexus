@@ -662,3 +662,20 @@ test("tenant repair drafts require explicit context and retry identity includes 
   assert.equal(sameTenantRepair(expected,expected),true);
   for(const patch of [{agency_id:"b"},{tenancy_id:"other"},{property_id:"other"},{reported_by:"other"},{priority:"emergency"},{description:"different"}])assert.equal(sameTenantRepair({...expected,...patch},expected),false);
 });
+
+
+import {joinSavedProperties,shortlistPageInfo,askingPriceDifference} from "../src/lib/saved-property-review.ts";
+test("saved properties preserve account reference order and never fill unavailable items with private details",()=>{
+ const refs=[{listing_id:"b",created_at:"2026-12-06"},{listing_id:"a",created_at:"2026-12-05"},{listing_id:"missing",created_at:"2026-12-04"}];
+ const data=joinSavedProperties(refs,[{id:"a",title:"A"},{id:"b",title:"B"},{id:"unrelated",title:"Never include"}]);
+ assert.deepEqual(data.map(item=>[item.id,item.listing?.title??null]),[["b","B"],["a","A"],["missing",null]]);
+ assert.equal(shortlistPageInfo(1,25).hasNext,true);
+ assert.equal(shortlistPageInfo(2,25).last,25);
+ assert.equal(shortlistPageInfo(2,24).first,0);
+});
+test("asking price differences are limited to like-for-like recorded GBP residential sale amounts",()=>{
+ const a={price:300000,currency:"GBP",price_qualifier:"asking",purpose:"sale",listing_type:"sale",is_hmo:false,propertyType:"house"};
+ const b={...a,price:285000};
+ assert.deepEqual(askingPriceDifference(a,b),{differenceMinor:-1500000,percent:-5});
+ for(const patch of [{price:null},{currency:"EUR"},{price_qualifier:"poa"},{price_qualifier:"guide_price"},{purpose:"rent"},{listing_type:"rent"},{is_hmo:true},{propertyType:"commercial"},{propertyType:"flat"}])assert.equal(askingPriceDifference(a,{...b,...patch}),null);
+});

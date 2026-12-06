@@ -74,7 +74,7 @@ export function BuyerDashboard({ name }: { name: string }) {
               <CardContent className="p-5">
                 <Heart className="h-5 w-5 mb-2 text-accent" />
                 <div className="text-2xl font-bold">{stats.shortlist}</div>
-                <div className="text-xs text-muted-foreground">Shortlist</div>
+                <div className="text-xs text-muted-foreground">Shortlist</div><Button asChild variant="link" className="mt-2 min-h-11 px-0"><Link to="/saved-properties">View saved properties</Link></Button>
               </CardContent>
             </Card>
             <Card className="border-0 shadow-card">
@@ -115,6 +115,7 @@ export function BuyerDashboard({ name }: { name: string }) {
                 <Button asChild variant="outline"><Link to="/vendor-portal">Open portal</Link></Button>
               </CardContent>
             </Card>
+            <Card className="border-0 shadow-card"><CardContent className="p-6"><h3 className="font-semibold mb-2">Saved properties</h3><p className="text-sm text-muted-foreground mb-4">Review and compare your shortlist.</p><Button asChild variant="outline"><Link to="/saved-properties">Open shortlist</Link></Button></CardContent></Card>
             <Card className="border-0 shadow-card">
               <CardContent className="p-6">
                 <h3 className="font-semibold mb-2">Saved searches</h3>
