@@ -44,6 +44,8 @@ function passingFetch(input: string | URL | Request): Promise<Response> {
       headers: { ...commonHeaders, location: "/auth?next=%2Fdashboard" },
     }),
   };
+  if(["/marketplace","/auth","/business","/for-landlords","/for-agents","/property-for-sale","/property-to-rent"].includes(url.pathname))return Promise.resolve(new Response("<!doctype html><title>Gabley</title>",{headers:htmlHeaders}));
+  if(["/home","/unlock"].includes(url.pathname))return Promise.resolve(new Response(null,{status:302,headers:{...commonHeaders,location:"/"}}));
   return Promise.resolve(responses[url.pathname] ?? new Response("not found", { status: 404 }));
 }
 
@@ -58,6 +60,9 @@ describe("production deployment smoke test", () => {
     assert.deepEqual(result.checks, [
       "release health",
       "HTML security and cache policy",
+      ...["/marketplace","/auth","/business","/for-landlords","/for-agents","/property-for-sale","/property-to-rent"].map(path=>"public access "+path),
+      "canonical redirect /home",
+      "canonical redirect /unlock",
       "robots discovery",
       "canonical sitemap",
       "protected-route response",
@@ -113,4 +118,18 @@ describe("production deployment smoke test", () => {
       /HTTPS origin/,
     );
   });
+});
+
+test("public smoke checks use HTML negotiation and reject returning preview gate",async()=>{
+  const seen:string[]=[];
+  const result=await runProductionSmoke({baseUrl:origin,expectedRelease:release},async(input,init)=>{
+    const url=new URL(input instanceof Request?input.url:String(input));
+    if(url.pathname==="/marketplace"){
+      seen.push(new Headers(init?.headers).get("accept")??"");
+      return new Response(null,{status:302,headers:{...commonHeaders,location:"/unlock?next=%2Fmarketplace"}});
+    }
+    return passingFetch(input);
+  });
+  assert.deepEqual(seen,["text/html"]);
+  assert.ok(result.errors.some(e=>e.includes("Public /marketplace returned HTTP 302")));
 });

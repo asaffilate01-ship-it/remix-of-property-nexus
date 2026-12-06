@@ -1,0 +1,7 @@
+# Reviewed agency worklist / AI tool foundation — 6 December 2026
+
+This release builds a functional read-only worklist in the existing Agency Action Centre. Authenticated agent scope is re-verified through buildCopilotContext; exact aggregate metrics generate an allowlisted worklist. Optional AI receives only codes, counts, priority and timestamp and returns an exact JSON permutation. Invalid output, model or AI rate-limit failure retains deterministic order. It cannot downgrade priorities, omit/invent items, change counts, links, submit repairs, send messages, transfer money or mutate records. The user opens the existing authorised screen and reviews records independently. No provider calls made during development.
+
+This is a foundation for future MCP read tools, not an MCP server. The official MCP TypeScript SDK v2 documents independent token validation, required scopes, and per-operation authorization. Before exposing an external endpoint, verify OAuth issuer/audience/expiry, per-tool scopes, tenant identity, bounded responses, audit, replay/rate limits and prompt injection handling. Keep financial, legal, tenancy and repair decisions human-reviewed. No new dependencies, migrations or credentials.
+
+Acceptance: CI unit tests validate model output and source-derived counts, live agency scoping and rate-limit RPC must be verified with correct Gabley Supabase project. Test provider output, unavailable mode, role switch, fresh snapshot and responsive 320/768/1440 layouts. 

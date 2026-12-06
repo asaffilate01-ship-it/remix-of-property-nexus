@@ -21,7 +21,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Input } from "@/components/ui/input";
 import { supabase } from "@/integrations/supabase/client";
 import { useUserRole } from "@/hooks/useUserRole";
-import { useRecentRoutes, trackRoute } from "@/hooks/useRecentRoutes";
+import { useRecentRoutes, trackRoute, clearRecentRoutes } from "@/hooks/useRecentRoutes";
 import { useLocale } from "@/hooks/useLocale";
 import { navigationSectionsForRole } from "@/lib/navigation";
 import { translateUi } from "@/lib/locale";
@@ -32,23 +32,24 @@ export function AppSidebar() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const collapsed = state === "collapsed";
-  const { role, name, loading, error: roleError } = useUserRole();
+  const { role, name, userId, loading, error: roleError } = useUserRole();
   const { locale } = useLocale();
   const sections = useMemo(() => navigationSectionsForRole(role), [role]);
   const [query, setQuery] = useState("");
-  const { items: recent } = useRecentRoutes();
+  const { items: recentItems } = useRecentRoutes(userId);
+  const recent = recentItems.filter(item => sections.some(section => section.items.some(allowed => allowed.to === item.to)));
 
   useEffect(() => {
     if (!path || loading) return;
     const allItems = sections.flatMap((section) => section.items);
     const exact = allItems.find((item) => item.to === path);
     if (exact) {
-      trackRoute(exact.to, exact.label);
+      trackRoute(exact.to, exact.label, userId);
       return;
     }
     const parent = allItems.find((item) => path.startsWith(`${item.to}/`));
-    if (parent) trackRoute(path, `${parent.label} detail`);
-  }, [loading, path, sections]);
+    if (parent) trackRoute(parent.to, parent.label, userId);
+  }, [loading, path, sections, userId]);
 
   const filtered = useMemo(() => {
     const normalizedQuery = query.trim().toLocaleLowerCase(locale);
@@ -70,7 +71,12 @@ export function AppSidebar() {
     try {
       await queryClient.cancelQueries();
       queryClient.clear();
-      await supabase.auth.signOut().catch(() => supabase.auth.signOut({ scope: "local" }));
+      clearRecentRoutes();
+      const signedOut = await supabase.auth.signOut();
+      if (signedOut.error) {
+        const local = await supabase.auth.signOut({ scope: "local" });
+        if (local.error) throw local.error;
+      }
       if (typeof window !== "undefined") window.location.replace("/auth");
       else await navigate({ to: "/auth", replace: true });
     } catch (error) {
@@ -113,7 +119,7 @@ export function AppSidebar() {
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder="Filter menu…"
                 aria-label="Filter navigation menu"
-                className="h-9 border-sidebar-border bg-sidebar-accent/40 pl-8 pr-12 text-xs text-sidebar-foreground placeholder:text-sidebar-foreground/40 focus-visible:ring-sidebar-ring/40"
+                className="h-11 border-sidebar-border bg-sidebar-accent/40 pl-8 pr-12 text-xs text-sidebar-foreground placeholder:text-sidebar-foreground/40 focus-visible:ring-sidebar-ring/40"
               />
               <kbd className="pointer-events-none absolute right-2 top-1/2 hidden h-5 -translate-y-1/2 items-center rounded border border-sidebar-border/60 bg-sidebar/60 px-1.5 font-mono text-[10px] font-medium text-sidebar-foreground/50 sm:inline-flex">
                 Ctrl K
@@ -130,7 +136,7 @@ export function AppSidebar() {
             role="status"
             aria-live="polite"
           >
-            <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
+            <Loader2 className="h-5 w-5 motion-safe:animate-spin" aria-hidden="true" />
             <span className="sr-only">Loading your authorised navigation</span>
           </div>
         ) : roleError || !role ? (
@@ -206,9 +212,9 @@ export function AppSidebar() {
               }
 
               return (
-                <Collapsible key={section.label} defaultOpen={open} className="group/section">
+                <Collapsible key={`${section.label}:${Boolean(query)}`} defaultOpen={open} className="group/section">
                   <SidebarGroup>
-                    <CollapsibleTrigger className="flex h-8 w-full items-center justify-between rounded-md px-2 text-xs font-medium text-sidebar-foreground/70 outline-none transition-colors hover:bg-sidebar-accent/40 hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring">
+                    <CollapsibleTrigger className="flex min-h-10 w-full items-center justify-between rounded-md px-2 text-xs font-medium text-sidebar-foreground/70 outline-none transition-colors hover:bg-sidebar-accent/40 hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring">
                       <span>{translateUi(locale, section.label)}</span>
                       <ChevronRight
                         className="h-3.5 w-3.5 transition-transform group-data-[state=open]/section:rotate-90"

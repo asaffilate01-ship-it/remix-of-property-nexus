@@ -1,23 +1,24 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
-import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Sparkles, Loader2, Save } from "lucide-react";
+import { Sparkles, Loader2, Save, AlertCircle } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/PageHeader";
-import { generateListingCopy } from "@/lib/ai-copy.functions";
+import { generateListingCopy, listMyListings, saveReviewedListingCopy } from "@/lib/ai-copy.functions";
+import { canReviewListingDraft, type ListingDraft } from "@/lib/listing-draft";
 
 export const Route = createFileRoute("/_authenticated/ai-copy")({
   head: () => ({ meta: [{ title: "AI listing copy — Gabley" }] }),
   component: AiCopyPage,
 });
 
-type Listing = { id: string; title: string | null; address: string | null; bedrooms: number | null; bathrooms: number | null; price: number | null; description: string | null; city?: string | null; postcode?: string | null };
-
+type Listing = { id: string; title: string | null; address: string | null };
+type Draft = ListingDraft & { listingId: string; version: string };
 const TONES = [
   { v: "professional", l: "Professional" },
   { v: "warm", l: "Warm and inviting" },
@@ -27,126 +28,139 @@ const TONES = [
 
 function AiCopyPage() {
   const [listings, setListings] = useState<Listing[]>([]);
-  const [selected, setSelected] = useState<string>("");
+  const [selected, setSelected] = useState("");
   const [tone, setTone] = useState<(typeof TONES)[number]["v"]>("professional");
   const [features, setFeatures] = useState("");
   const [loading, setLoading] = useState(false);
-  const [result, setResult] = useState<{ headline: string; short: string; long: string; bullets: string[]; caption: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [listLoading, setListLoading] = useState(true);
+  const [listError, setListError] = useState(false);
+  const [reload, setReload] = useState(0);
+  const [result, setResult] = useState<Draft | null>(null);
   const [edited, setEdited] = useState("");
+  const [reviewed, setReviewed] = useState(false);
   const generate = useServerFn(generateListingCopy);
+  const loadListings = useServerFn(listMyListings);
+  const save = useServerFn(saveReviewedListingCopy);
+  const busy = loading || saving;
 
   useEffect(() => {
-    (async () => {
-      const { data } = await supabase
-        .from("listings")
-        .select("id, title, address, bedrooms, bathrooms, price, description, city, postcode")
-        .order("created_at", { ascending: false });
-      setListings((data as Listing[]) ?? []);
-    })();
-  }, []);
+    let active = true;
+    setListLoading(true);
+    setListError(false);
+    void loadListings().then(({ listings: rows }) => {
+      if (active) setListings(rows);
+    }).catch(() => {
+      if (active) { setListings([]); setListError(true); }
+    }).finally(() => { if (active) setListLoading(false); });
+    return () => { active = false; };
+  }, [loadListings, reload]);
 
   const listing = useMemo(() => listings.find((l) => l.id === selected) ?? null, [listings, selected]);
+  const changeListing = (id: string) => {
+    setSelected(id);
+    setFeatures("");
+    setResult(null);
+    setEdited("");
+    setReviewed(false);
+  };
 
   const handleGenerate = async () => {
-    if (!listing) return;
+    if (!listing || busy) return;
     setLoading(true);
+    setReviewed(false);
     setResult(null);
+    setEdited("");
     try {
-      const out = await generate({
-        data: {
-          title: listing.title ?? listing.address ?? "Property",
-          beds: listing.bedrooms ?? 0,
-          baths: listing.bathrooms ?? 0,
-          area: [listing.city, listing.postcode].filter(Boolean).join(", ") || undefined,
-          features: features || undefined,
-          tone,
-          listing_id: listing.id,
-        },
-      });
-      setResult({ headline: out.headline, short: out.short, long: out.long, bullets: out.bullets, caption: out.caption });
+      const out = await generate({ data: { features: features || undefined, tone, listing_id: listing.id } });
+      if (out.listingId !== listing.id) throw new Error("Draft does not match the selected listing.");
+      setResult(out);
       setEdited(out.long);
-      toast.success("Copy generated");
-    } catch (e: any) {
-      const msg = String(e?.message ?? e);
-      if (msg.includes("429")) toast.error("AI rate limit reached — please try again shortly.");
-      else if (msg.includes("402")) toast.error("AI credits exhausted. Add credits in workspace settings.");
-      else toast.error(msg);
+      toast.success("Draft generated. Review facts before saving.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Unable to generate copy.");
     } finally {
       setLoading(false);
     }
   };
 
   const saveBack = async () => {
-    if (!edited || !selected) return;
-    const { error } = await supabase.from("listings").update({ description: edited, ai_copy_generated_at: new Date().toISOString() }).eq("id", selected);
-    if (error) return toast.error(error.message);
-    toast.success("Saved to listing");
+    if (!result || busy || !reviewed || !canReviewListingDraft(selected, result, edited)) return;
+    setSaving(true);
+    try {
+      await save({ data: { listingId: result.listingId, version: result.version, description: edited, reviewed: true } });
+      setResult(null);
+      setEdited("");
+      setReviewed(false);
+      toast.success("Reviewed description saved to listing.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Unable to save listing copy.");
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
     <div className="space-y-6">
-      <PageHeader title="AI listing copy" description="Generate compelling property descriptions, social captions, and bullets in seconds." />
-
+      <PageHeader title="AI listing studio" description="Create property descriptions, social captions and highlights. Nothing is published by generation alone." />
       <Card className="border-0 shadow-card">
-        <CardContent className="p-5 space-y-3">
-          <div className="grid sm:grid-cols-2 gap-2">
-            <Select value={selected} onValueChange={setSelected}>
-              <SelectTrigger><SelectValue placeholder="Choose a listing…" /></SelectTrigger>
-              <SelectContent>
-                {listings.length === 0 && <div className="px-3 py-2 text-sm text-muted-foreground">No listings yet — create one first.</div>}
-                {listings.map((l) => <SelectItem key={l.id} value={l.id}>{l.title || l.address || l.id.slice(0, 8)}</SelectItem>)}
-              </SelectContent>
-            </Select>
-            <Select value={tone} onValueChange={(v) => setTone(v as any)}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>{TONES.map((s) => <SelectItem key={s.v} value={s.v}>{s.l}</SelectItem>)}</SelectContent>
-            </Select>
+        <CardContent className="p-5 space-y-4">
+          {listError && <div role="alert" className="flex flex-wrap items-center gap-2 text-sm"><AlertCircle className="h-4 w-4" /> Unable to load your agency listings. <Button variant="outline" size="sm" onClick={() => setReload((n) => n + 1)}>Retry</Button></div>}
+          <div className="grid sm:grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <label htmlFor="ai-listing" className="text-sm font-medium">Property listing</label>
+              <Select value={selected} onValueChange={changeListing} disabled={busy || listLoading || listError || listings.length === 0}>
+                <SelectTrigger id="ai-listing"><SelectValue placeholder={listLoading ? "Loading listings…" : "Choose a listing…"} /></SelectTrigger>
+                <SelectContent>{listings.map((l) => <SelectItem key={l.id} value={l.id}>{l.title || l.address || l.id.slice(0, 8)}</SelectItem>)}</SelectContent>
+              </Select>
+              {!listLoading && !listError && listings.length === 0 && <p className="text-xs text-muted-foreground">No accessible agency listings.</p>}
+              {listings.length === 100 && <p className="text-xs text-muted-foreground">Showing the latest 100 agency listings.</p>}
+            </div>
+            <div className="space-y-1.5">
+              <label htmlFor="ai-tone" className="text-sm font-medium">Writing tone</label>
+              <Select value={tone} disabled={busy} onValueChange={(v) => setTone(v as typeof tone)}>
+                <SelectTrigger id="ai-tone"><SelectValue /></SelectTrigger>
+                <SelectContent>{TONES.map((s) => <SelectItem key={s.v} value={s.v}>{s.l}</SelectItem>)}</SelectContent>
+              </Select>
+            </div>
           </div>
-          <Textarea
-            rows={3}
-            value={features}
-            onChange={(e) => setFeatures(e.target.value)}
-            placeholder="Optional: extra features to highlight (e.g. south-facing garden, log burner, EV charger)"
-          />
+          <div className="space-y-1.5">
+            <label htmlFor="ai-features" className="text-sm font-medium">Additional verified features (optional)</label>
+            <Textarea id="ai-features" rows={3} maxLength={2000} value={features} disabled={busy} onChange={(e) => setFeatures(e.target.value)} placeholder="For example, a south-facing garden or EV charger, if verified." />
+            <p className="text-xs text-muted-foreground">{features.length}/2000 characters. Only include property details you can substantiate.</p>
+          </div>
           <div className="flex justify-end">
-            <Button onClick={handleGenerate} disabled={!listing || loading}>
+            <Button onClick={handleGenerate} disabled={!listing || busy || listError || listLoading}>
               {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}
-              {loading ? "Generating…" : "Generate copy"}
+              {loading ? "Generating…" : "Generate draft"}
             </Button>
           </div>
         </CardContent>
       </Card>
-
-      {result && (
+      {result && result.listingId === selected && (
         <div className="grid lg:grid-cols-2 gap-4">
           <Card className="border-0 shadow-card">
             <CardContent className="p-5 space-y-4 text-sm">
-              <div>
-                <div className="font-bold mb-1">Headline</div>
-                <div className="text-muted-foreground">{result.headline}</div>
-              </div>
-              <div>
-                <div className="font-bold mb-1">Short summary</div>
-                <div className="text-muted-foreground">{result.short}</div>
-              </div>
-              <div>
-                <div className="font-bold mb-1">Bullets</div>
-                <ul className="list-disc pl-5 text-muted-foreground space-y-1">
-                  {result.bullets.map((b, i) => <li key={i}>{b}</li>)}
-                </ul>
-              </div>
-              <div>
-                <div className="font-bold mb-1">Social caption</div>
-                <div className="text-muted-foreground">{result.caption}</div>
-              </div>
+              <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">AI-generated suggestions · not saved</p>
+              <div><div className="font-bold mb-1">Headline</div><div className="text-muted-foreground">{result.headline}</div></div>
+              <div><div className="font-bold mb-1">Short summary</div><div className="text-muted-foreground">{result.short}</div></div>
+              <div><div className="font-bold mb-1">Highlights</div><ul className="list-disc pl-5 text-muted-foreground space-y-1">{result.bullets.map((b, i) => <li key={i}>{b}</li>)}</ul></div>
+              <div><div className="font-bold mb-1">Social caption</div><div className="text-muted-foreground">{result.caption}</div></div>
             </CardContent>
           </Card>
           <Card className="border-0 shadow-card">
             <CardContent className="p-5 space-y-3">
-              <div className="text-sm font-bold">Long description (editable)</div>
-              <Textarea rows={18} value={edited} onChange={(e) => setEdited(e.target.value)} />
+              <label htmlFor="ai-description" className="text-sm font-bold">Review and edit description</label>
+              <Textarea id="ai-description" rows={14} maxLength={6000} value={edited} disabled={busy} onChange={(e) => { setEdited(e.target.value); setReviewed(false); }} />
+              <p className="text-xs text-muted-foreground">{edited.length}/6000 characters. Saving updates the listing description only, including any existing publication of that listing.</p>
+              <label className="flex items-start gap-2 text-sm">
+                <Checkbox checked={reviewed} disabled={busy} onCheckedChange={(v) => setReviewed(v === true)} />
+                <span>I have checked the description against the property's verified facts and approve this update.</span>
+              </label>
               <div className="flex justify-end">
-                <Button onClick={saveBack} disabled={!edited}><Save className="mr-2 h-4 w-4" /> Save to listing</Button>
+                <Button onClick={saveBack} disabled={busy || !reviewed || !canReviewListingDraft(selected, result, edited)}>
+                  {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}{saving ? "Saving…" : "Save reviewed description"}
+                </Button>
               </div>
             </CardContent>
           </Card>

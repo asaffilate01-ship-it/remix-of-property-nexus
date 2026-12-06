@@ -92,7 +92,7 @@ export async function runProductionSmoke(
         cache: "no-store",
         redirect: "manual",
         signal: AbortSignal.timeout(timeoutMs),
-        headers: { "user-agent": "Gabley-Production-Smoke/1.0" },
+        headers: { "user-agent": "Gabley-Production-Smoke/1.0", accept: path.startsWith("/api/")?"application/json":path.endsWith(".xml")||path.endsWith(".txt")?"*/*":"text/html" },
       });
       checkCommonHeaders(response, label, errors);
       return response;
@@ -136,6 +136,25 @@ export async function runProductionSmoke(
       errors.push(`Home page returned HTTP ${home.status}`);
     checkHtmlHeaders(home, "Home page", errors);
     checks.push("HTML security and cache policy");
+  }
+
+  for(const path of ["/marketplace","/auth","/business","/for-landlords","/for-agents","/property-for-sale","/property-to-rent"]){
+    const response=await request(path,"Public "+path);
+    if(response){
+      if(response.status!==200)errors.push("Public "+path+" returned HTTP "+response.status+"; expected public HTML without preview password");
+      else checkHtmlHeaders(response,"Public "+path,errors);
+      checks.push("public access "+path);
+    }
+  }
+  for(const path of ["/home","/unlock"]){
+    const response=await request(path,"Legacy "+path);
+    if(response){
+      const location=response.headers.get("location");
+      let valid=false;
+      try{valid=!!location&&response.status>=300&&response.status<400&&new URL(location,origin).href===origin+"/";}catch{/* invalid */}
+      if(!valid)errors.push("Legacy "+path+" did not redirect to canonical public homepage");
+      checks.push("canonical redirect "+path);
+    }
   }
 
   const robots = await request("/robots.txt", "Robots endpoint");
@@ -182,7 +201,7 @@ export async function runProductionSmoke(
       const location = dashboard.headers.get("location");
       let redirectIsLocal = false;
       try {
-        redirectIsLocal = Boolean(location && new URL(location, origin).origin === origin);
+        redirectIsLocal = Boolean(location && new URL(location, origin).origin === origin && new URL(location,origin).pathname === "/auth");
       } catch {
         redirectIsLocal = false;
       }

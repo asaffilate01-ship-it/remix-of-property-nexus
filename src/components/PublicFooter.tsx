@@ -46,6 +46,9 @@ export function PublicFooter() {
         <div>
           <div className="font-medium mb-3">Platform</div>
           <ul className="space-y-2 text-muted-foreground">
+            <li><Link to="/for-landlords" className="hover:text-foreground">For landlords</Link></li>
+            <li><Link to="/for-agents" className="hover:text-foreground">For agents</Link></li>
+            <li><Link to="/pricing" className="hover:text-foreground">Pricing</Link></li>
             <li><Link to="/modules/$slug" params={{ slug: "sales" }} className="hover:text-foreground">Sales</Link></li>
             <li><Link to="/modules/$slug" params={{ slug: "lettings" }} className="hover:text-foreground">Lettings</Link></li>
             <li><Link to="/modules/$slug" params={{ slug: "hmo" }} className="hover:text-foreground">HMO</Link></li>
@@ -63,7 +66,7 @@ export function PublicFooter() {
         </div>
       </div>
       <div className="border-t py-6 text-center text-xs text-muted-foreground px-4">
-        © {new Date().getFullYear()} iTechLounge Ltd. All rights reserved. Gabley is a trading name of iTechLounge Ltd. Regulated by Property Ombudsman &amp; ICO registered.
+        © {new Date().getFullYear()} iTechLounge Ltd. All rights reserved. Gabley is a trading name of iTechLounge Ltd. See our terms, privacy policy and complaints procedure for further information.
       </div>
     </footer>
   );

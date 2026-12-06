@@ -25,6 +25,7 @@ export async function enforceRateLimit(
   limit: number,
   windowSeconds: number,
   identifier = callerIdentifier(),
+  failClosed = false,
 ): Promise<void> {
   try {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -35,14 +36,17 @@ export async function enforceRateLimit(
       _window_seconds: windowSeconds,
     });
     if (error) {
-      console.error("[rate-limit] check failed", error.message);
+      console.error("[rate-limit] check failed");
+      if (failClosed) throw new Error("Rate limit verification unavailable.");
       return;
     }
+    if (failClosed && data !== true && data !== false) throw new Error("Rate limit verification unavailable.");
     if (data === false) {
       throw new Error("Too many requests. Please wait a moment and try again.");
     }
   } catch (err) {
     if (err instanceof Error && err.message.startsWith("Too many requests")) throw err;
-    console.error("[rate-limit] unexpected", err);
+    if (failClosed) throw new Error("Rate limit verification unavailable.");
+    console.error("[rate-limit] unexpected");
   }
 }

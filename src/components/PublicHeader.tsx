@@ -16,6 +16,10 @@ const groups: Group[] = [
   {
     label: "Buy & rent",
     items: [
+      { to: "/property-for-sale", label: "Property for sale", desc: "Search homes to buy", icon: Building2 },
+      { to: "/property-to-rent", label: "Property to rent", desc: "Search homes to rent", icon: Search },
+      { to: "/property-matches", label: "Property matching", desc: "Compare homes against your requirements", icon: Search },
+      { to: "/saved-properties", label: "Saved properties", desc: "Review and compare your shortlist", icon: Bookmark },
       { to: "/saved-searches", label: "Saved searches", desc: "Keep and re-run useful filters", icon: Bookmark },
       { to: "/area-guides", label: "Area guides", desc: "Schools, transport, prices", icon: MapPin },
       { to: "/blog", label: "Blog & insight", desc: "Market data, compliance, product news", icon: BookOpen },
@@ -32,9 +36,11 @@ const groups: Group[] = [
   {
     label: "For business",
     items: [
-      { to: "/business", label: "For agents & landlords", desc: "All-in-one CRM, compliance & marketplace", icon: Briefcase },
-      { to: "/agencies", label: "Agencies directory", desc: "Verified UK agents", icon: Users },
-      { to: "/pricing", label: "Pricing", desc: "From £29.99 per branch — 30 days free", icon: Tag },
+      { to: "/business", label: "Business workspace", desc: "CRM, compliance and marketplace", icon: Briefcase },
+      { to: "/for-agents", label: "Estate & letting agents", desc: "Listings, pipeline and diary", icon: Building2 },
+      { to: "/for-landlords", label: "Landlords & owners", desc: "Portfolio, rent and repairs", icon: Users },
+      { to: "/agencies", label: "Agencies directory", desc: "Published agency directory", icon: Users },
+      { to: "/pricing", label: "Pricing", desc: "Compare agency plans", icon: Tag },
     ],
   },
   {
@@ -79,13 +85,14 @@ export function PublicHeader() {
     }
   };
   return (
-    <header className="sticky top-0 z-40 border-b bg-background/70 backdrop-blur supports-[backdrop-filter]:bg-background/60">
-      <div className="container mx-auto flex h-32 items-center justify-between gap-4 px-4">
+    <header className="sticky top-0 z-40 border-b bg-background/95 pt-[env(safe-area-inset-top)] backdrop-blur">
+      <div className="container mx-auto flex h-16 items-center justify-between gap-2 px-3 sm:h-20 sm:gap-3 sm:px-4">
         <Link to="/" className="flex items-center shrink-0">
-          <img src={gableyLogo.url} alt="Gabley" className="h-28 w-auto" />
+          <img src={gableyLogo.url} alt="Gabley" className="h-12 max-w-[8rem] object-contain sm:h-16 sm:max-w-[11rem]" />
         </Link>
 
-        <nav className="hidden lg:flex items-center gap-1">
+        <a href="#main-content" className="sr-only absolute left-2 top-2 z-50 rounded bg-card px-3 py-2 text-foreground focus:not-sr-only">Skip to main content</a>
+        <nav aria-label="Main site navigation" className="hidden xl:flex items-center gap-1">
           <Link
             to="/marketplace"
             className="px-3 py-2 text-sm text-muted-foreground hover:text-foreground rounded-md hover:bg-muted transition"
@@ -122,25 +129,25 @@ export function PublicHeader() {
           ))}
         </nav>
 
-        <div className="hidden md:flex items-center gap-2">
+        <div className="ml-auto flex items-center gap-2 xl:ml-0">
           {signedIn ? (
             <>
-              <Button asChild variant="ghost" size="sm"><Link to="/dashboard"><LayoutDashboard className="h-4 w-4 mr-1.5" />Dashboard</Link></Button>
-              <Button variant="outline" size="sm" onClick={handleSignOut}><LogOut className="h-4 w-4 mr-1.5" />Sign out</Button>
+              <Button asChild variant="ghost" size="sm" className="min-h-11"><Link to="/dashboard"><LayoutDashboard className="h-4 w-4 mr-1.5" />Dashboard</Link></Button>
+              <Button variant="outline" size="sm" className="hidden min-h-11 sm:inline-flex" onClick={handleSignOut}><LogOut className="h-4 w-4 mr-1.5" />Sign out</Button>
             </>
           ) : (
             <>
-              <Button asChild variant="ghost" size="sm"><Link to="/auth">Sign in</Link></Button>
-              <Button asChild size="sm"><Link to="/auth" search={{ mode: "signup" } as never}>Get started</Link></Button>
+              <Button asChild variant="ghost" size="sm" className="min-h-11"><Link to="/auth">Sign in</Link></Button>
+              <Button asChild size="sm" className="hidden min-h-11 sm:inline-flex"><Link to="/auth" search={{ mode: "signup" }}>Get started</Link></Button>
             </>
           )}
         </div>
 
         <Sheet open={open} onOpenChange={setOpen}>
-          <SheetTrigger asChild className="lg:hidden">
-            <Button variant="ghost" size="icon" aria-label="Open menu"><Menu /></Button>
+          <SheetTrigger asChild className="xl:hidden">
+            <Button variant="ghost" size="icon" className="h-11 w-11" aria-label="Open menu"><Menu /></Button>
           </SheetTrigger>
-          <SheetContent side="right" className="w-[320px] p-0 flex flex-col">
+          <SheetContent side="right" className="w-[min(100vw,24rem)] p-0 flex flex-col">
             <SheetTitle className="sr-only">Site navigation</SheetTitle>
             <div className="flex-1 overflow-y-auto pt-12 pb-4">
               <div className="px-4 pb-3">
@@ -182,7 +189,7 @@ export function PublicHeader() {
                 </div>
               ))}
             </div>
-            <div className="border-t p-3 flex flex-col gap-2 bg-background">
+            <div className="border-t px-3 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] flex flex-col gap-2 bg-background">
               {signedIn ? (
                 <>
                   <Button asChild variant="outline"><Link to="/dashboard" onClick={() => setOpen(false)}><LayoutDashboard className="h-4 w-4 mr-1.5" />Dashboard</Link></Button>

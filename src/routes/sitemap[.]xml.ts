@@ -28,6 +28,7 @@ function isSafeSlug(value: string): boolean {
 const STATIC_PATHS: SitemapEntry[] = [
   { path: "/", changefreq: "weekly", priority: "1.0" },
   { path: "/marketplace", changefreq: "hourly", priority: "0.9" },
+  { path: "/property-matches", changefreq: "weekly", priority: "0.8" },
   { path: "/property-for-sale", changefreq: "daily", priority: "0.9" },
   { path: "/property-to-rent", changefreq: "daily", priority: "0.9" },
   { path: "/agencies", changefreq: "weekly", priority: "0.7" },

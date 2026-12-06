@@ -1,5 +1,7 @@
 import { createFileRoute, useNavigate, useSearch } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { validateRecordNavigation } from "@/lib/record-navigation";
+import { collectPages } from "@/lib/portfolio-summary";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -69,10 +71,9 @@ import { PhotoUploader, type ListingPhoto } from "@/components/listings/PhotoUpl
 import { ComplianceEditor, type ComplianceMap } from "@/components/listings/ComplianceEditor";
 
 export const Route = createFileRoute("/_authenticated/properties")({
-  validateSearch: (search: Record<string, unknown>): { create?: boolean } =>
-    search.create === true || search.create === "true" ? { create: true } : {},
+  validateSearch: validateRecordNavigation,
   head: () => ({ meta: [{ title: "Properties — Gabley" }] }),
-  component: PropertiesPage,
+  component: PropertyNavigationPage,
 });
 
 type Property = {
@@ -211,6 +212,12 @@ const emptyTenancy = {
   tenant_compliance: {} as TenantComplianceMap,
 };
 
+function PropertyNavigationPage() {
+  const { user } = Route.useRouteContext();
+  const search = Route.useSearch();
+  return <PropertiesPage key={JSON.stringify([user.id, search.record ?? null])} />;
+}
+
 function PropertiesPage() {
   const navigate = useNavigate();
   const search = useSearch({ from: "/_authenticated/properties" });
@@ -276,6 +283,7 @@ function PropertiesPage() {
 
   const [rows, setRows] = useState<Property[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [q, setQ] = useState("");
   const [filterPurpose, setFilterPurpose] = useState<string>("all");
   const [filterHmo, setFilterHmo] = useState<string>("all");
@@ -301,14 +309,22 @@ function PropertiesPage() {
 
   const load = useCallback(async () => {
     setLoading(true);
-    const { data, error } = await supabase
-      .from("properties")
-      .select("*")
-      .order("created_at", { ascending: false });
-    if (error) toast.error(error.message);
-    setRows((data as Property[]) ?? []);
-    setLoading(false);
-  }, []);
+    setLoadError(false);
+    try {
+      if (search.record === "") { setRows([]); return; }
+      if (search.record) {
+        const result = await supabase.from("properties").select("*").eq("id", search.record).maybeSingle();
+        if (result.error) throw result.error;
+        setRows(result.data ? [result.data as Property] : []);
+        return;
+      }
+      const data = await collectPages((from, to) => supabase.from("properties").select("*").order("created_at", { ascending: false }).order("id").range(from, to));
+      setRows(data as Property[]);
+    } catch {
+      setRows([]);
+      setLoadError(true);
+    } finally { setLoading(false); }
+  }, [search.record]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -511,7 +527,8 @@ function PropertiesPage() {
         }
       />
 
-      <div className="flex flex-wrap gap-2 items-center">
+      {search.record !== undefined && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4"><p className="text-sm">{search.record ? "Showing selected property" : "Invalid property link"}</p><Button variant="outline" onClick={() => void navigate({ to: "/properties", search: {} })}>Show all properties</Button></div>}
+      {search.record === undefined && (<div className="flex flex-wrap gap-2 items-center">
         <div className="flex-1 min-w-[220px]">
           <PostcodeAutocomplete value={q} onChange={setQ} postcodes={allPostcodes} />
         </div>
@@ -563,14 +580,14 @@ function PropertiesPage() {
           </Button>
         </div>
         <div className="text-xs text-muted-foreground ml-auto">
-          {filtered.length} of {rows.length}
+          {!loading && !loadError ? `${filtered.length} of ${rows.length}` : "—"}
         </div>
-      </div>
+      </div>)}
 
       {loading ? (
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {Array.from({ length: 6 }).map((_, i) => (
-            <Card key={i} className="animate-pulse">
+            <Card key={i} className="motion-safe:animate-pulse">
               <div className="aspect-[16/10] bg-muted" />
               <CardContent className="p-5 space-y-2">
                 <div className="h-5 w-32 bg-muted rounded" />
@@ -580,6 +597,8 @@ function PropertiesPage() {
             </Card>
           ))}
         </div>
+      ) : loadError ? (
+        <Card role="alert"><CardContent className="space-y-3 p-6"><p>Unable to verify properties.</p><Button onClick={() => void load()}>Try again</Button></CardContent></Card>
       ) : filtered.length === 0 ? (
         <Card className="border-dashed border-2 bg-transparent">
           <CardContent className="p-12 text-center text-muted-foreground">

@@ -8,6 +8,8 @@ import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 import { VitePWA } from "vite-plugin-pwa";
 
 export default defineConfig({
+  // Do not publish production source maps while the Terser upgrade is pending.
+  vite:{build:{sourcemap:false}},
   tanstackStart: {
     server: { entry: "server" },
   },

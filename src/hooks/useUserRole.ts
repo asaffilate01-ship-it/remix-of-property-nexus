@@ -1,3 +1,4 @@
+import { clearRecentRoutes } from "./useRecentRoutes";
 import { useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -67,12 +68,20 @@ export function useUserRole() {
   });
 
   useEffect(() => {
-    const { data: sub } = supabase.auth.onAuthStateChange((event) => {
+    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === "SIGNED_OUT") {
+        void queryClient.cancelQueries({ queryKey: userWorkspaceQueryKey });
         queryClient.setQueryData(userWorkspaceQueryKey, EMPTY);
+        clearRecentRoutes();
         return;
       }
       if (event === "SIGNED_IN" || event === "USER_UPDATED") {
+        const cached = queryClient.getQueryData<Workspace>(userWorkspaceQueryKey);
+        if (cached?.userId && cached.userId !== session?.user.id) {
+          void queryClient.cancelQueries({ queryKey: userWorkspaceQueryKey });
+          queryClient.setQueryData(userWorkspaceQueryKey, EMPTY);
+          clearRecentRoutes();
+        }
         void queryClient.invalidateQueries({ queryKey: userWorkspaceQueryKey });
       }
     });

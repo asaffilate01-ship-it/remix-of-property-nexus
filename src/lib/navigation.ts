@@ -96,10 +96,14 @@ const FULL: NavigationSection[] = [
       { to: "/leads", label: "Leads", icon: Inbox },
       { to: "/buyers", label: "Buyers", icon: Users },
       { to: "/sellers", label: "Sellers", icon: Handshake },
-      { to: "/viewings", label: "Viewings", icon: CalendarDays },
+      { to: "/viewings", label: "Agency diary", icon: CalendarDays },
       { to: "/pipeline", label: "Lettings pipeline", icon: Kanban },
       { to: "/sales", label: "Sales pipeline", icon: Handshake },
       { to: "/offers", label: "Offers & chains", icon: Gavel },
+      { to: "/deal-scout", label: "Deal Scout (sales)", icon: Search },
+      { to: "/deal-intelligence", label: "Deal intelligence", icon: Sparkles },
+      { to: "/deal-investors", label: "Investor mandates", icon: UserCheck },
+      { to: "/deal-commissions", label: "Sourcing commissions", icon: Receipt },
     ],
   },
   {
@@ -131,12 +135,13 @@ const FULL: NavigationSection[] = [
       { to: "/e-sign", label: "E-signatures", icon: FilePenLine },
       { to: "/documents", label: "Document vault", icon: FolderLock },
       { to: "/evidence", label: "Evidence capture", icon: Camera },
-      { to: "/statements", label: "Owner statements", icon: Receipt },
+      { to: "/statements", label: "Owner charge review", icon: Receipt },
     ],
   },
   {
     label: "Workspace",
     items: [
+      { to: "/inbox", label: "Messages", icon: Inbox },
       { to: "/contacts", label: "Contacts", icon: Contact },
       { to: "/agency", label: "Agency", icon: Users },
       { to: "/team", label: "Team", icon: Users },
@@ -170,6 +175,7 @@ const CONTRACTOR: NavigationSection[] = [
     items: [
       { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
       { to: "/work-orders", label: "My jobs", icon: Wrench },
+      { to: "/inbox", label: "Messages", icon: Inbox },
       { to: "/evidence", label: "Site photos / video", icon: Camera },
       { to: "/contractor-marketplace", label: "Bid on jobs", icon: Hammer },
       { to: "/settings", label: "Settings", icon: Settings },
@@ -201,6 +207,8 @@ const BUYER: NavigationSection[] = [
       { to: "/saved-searches", label: "Saved searches", icon: Bookmark },
       { to: "/vendor-portal", label: "My sale", icon: Eye },
       { to: "/leads", label: "My enquiries", icon: Heart },
+      { to: "/inbox", label: "Messages", icon: Inbox },
+      { to: "/documents", label: "Documents", icon: FolderLock },
       { to: "/settings", label: "Settings", icon: Settings },
     ],
   },
@@ -227,10 +235,14 @@ const AGENT: NavigationSection[] = [
     items: [
       { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
       { to: "/leads", label: "Leads", icon: Inbox },
-      { to: "/viewings", label: "Viewings", icon: CalendarDays },
+      { to: "/viewings", label: "Agency diary", icon: CalendarDays },
       { to: "/pipeline", label: "Lettings pipeline", icon: Kanban },
       { to: "/sales", label: "Sales pipeline", icon: Handshake },
       { to: "/offers", label: "Offers & chains", icon: Gavel },
+      { to: "/deal-scout", label: "Deal Scout (sales)", icon: Search },
+      { to: "/deal-intelligence", label: "Deal intelligence", icon: Sparkles },
+      { to: "/deal-investors", label: "Investor mandates", icon: UserCheck },
+      { to: "/deal-commissions", label: "Sourcing commissions", icon: Receipt },
     ],
   },
   {
@@ -247,6 +259,8 @@ const AGENT: NavigationSection[] = [
   {
     label: "Ops",
     items: [
+      { to: "/compliance", label: "Certificates & deadlines", icon: ShieldCheck },
+      { to: "/alerts", label: "Alerts & expiries", icon: Bell },
       { to: "/inspections", label: "Inspections", icon: ClipboardList },
       { to: "/work-orders", label: "Work orders", icon: Wrench },
       { to: "/renewals", label: "Renewals", icon: RefreshCcw },
@@ -258,6 +272,7 @@ const AGENT: NavigationSection[] = [
   {
     label: "Workspace",
     items: [
+      { to: "/inbox", label: "Messages", icon: Inbox },
       { to: "/contacts", label: "Contacts", icon: Contact },
       { to: "/branches", label: "Branches", icon: Building2 },
       { to: "/agency", label: "Agency profile", icon: Users },
@@ -269,48 +284,38 @@ const AGENT: NavigationSection[] = [
 ];
 
 const LANDLORD: NavigationSection[] = [
-  {
-    label: "Portfolio",
-    defaultOpen: true,
-    items: [
-      { to: "/portal/landlord", label: "Overview", icon: LayoutDashboard },
-      { to: "/inbox", label: "Messages", icon: Inbox },
-      { to: "/properties", label: "Properties", icon: Building2 },
-      { to: "/hmo", label: "HMO & rooms", icon: BedDouble },
-      { to: "/listings", label: "Listings", icon: Tag },
-    ],
-  },
-  {
-    label: "Tenancy ops",
-    defaultOpen: true,
-    items: [
-      { to: "/tenancies", label: "Tenancies", icon: Home },
-      { to: "/tenants", label: "Tenants", icon: Users },
-      { to: "/leads", label: "Enquiries", icon: Inbox },
-      { to: "/work-orders", label: "Work orders", icon: Wrench },
-      { to: "/contractor-marketplace", label: "Find a contractor", icon: Hammer },
-      { to: "/inspections", label: "Inspections", icon: ClipboardList },
-      { to: "/renewals", label: "Renewals", icon: RefreshCcw },
-      { to: "/arrears", label: "Arrears", icon: Banknote },
-    ],
-  },
-  {
-    label: "Compliance & money",
-    items: [
-      { to: "/compliance", label: "Compliance", icon: ShieldCheck },
-      { to: "/deposits", label: "Deposits", icon: Vault },
-      { to: "/statements", label: "Statements", icon: Receipt },
-      { to: "/banking", label: "Bank reconciliation", icon: Landmark },
-      { to: "/documents", label: "Documents", icon: FolderLock },
-    ],
-  },
-  {
-    label: "Workspace",
-    items: [
-      { to: "/contacts", label: "Contacts", icon: Contact },
-      { to: "/settings", label: "Settings", icon: Settings },
-    ],
-  },
+  { label: "Overview", defaultOpen: true, items: [
+    { to: "/dashboard", label: "Today", icon: LayoutDashboard },
+    { to: "/portal/landlord", label: "Owner portal", icon: Home },
+    { to: "/inbox", label: "Messages", icon: Inbox },
+  ] },
+  { label: "Properties", items: [
+    { to: "/properties", label: "Properties", icon: Building2 },
+    { to: "/tenancies", label: "Tenancies", icon: Home },
+    { to: "/tenants", label: "Tenants", icon: Users },
+    { to: "/listings", label: "Listings", icon: Tag },
+    { to: "/leads", label: "Enquiries", icon: Inbox },
+    { to: "/renewals", label: "Renewals", icon: RefreshCcw },
+  ] },
+  { label: "Money", items: [
+    { to: "/banking", label: "Statements & reconciliation", icon: Landmark },
+    { to: "/arrears", label: "Overdue rent", icon: Banknote },
+    { to: "/deposits", label: "Deposits", icon: Vault },
+    { to: "/statements", label: "Owner charge review", icon: Receipt },
+  ] },
+  { label: "Repairs", items: [
+    { to: "/work-orders", label: "Work orders", icon: Wrench },
+    { to: "/contractor-marketplace", label: "Find a contractor", icon: Hammer },
+    { to: "/inspections", label: "Inspections", icon: ClipboardList },
+  ] },
+  { label: "Documents", items: [
+    { to: "/documents", label: "Document vault", icon: FolderLock },
+    { to: "/compliance", label: "Certificates & deadlines", icon: ShieldCheck },
+  ] },
+  { label: "Workspace", items: [
+    { to: "/contacts", label: "Contacts", icon: Contact },
+    { to: "/settings", label: "Settings", icon: Settings },
+  ] },
 ];
 
 const ADMIN_PRIMARY: NavigationSection = {
@@ -371,7 +376,7 @@ const MOBILE: Partial<Record<AppRole, NavigationItem[]>> = {
     { to: "/dashboard", label: "Home", icon: LayoutDashboard },
     { to: "/leads", label: "Leads", icon: Inbox },
     { to: "/listings", label: "Listings", icon: Building2 },
-    { to: "/pipeline", label: "Pipeline", icon: Gavel },
+    { to: "/viewings", label: "Diary", icon: CalendarDays },
   ],
   landlord: [
     { to: "/portal/landlord", label: "Home", icon: LayoutDashboard },
