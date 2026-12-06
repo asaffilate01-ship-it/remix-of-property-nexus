@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 import { BRIEFING_FOCUSES, BRIEFING_DEFINITIONS, specialistEvidence } from "./specialist-briefing";
+import {verifiedWorklist,worklistModelEvidence,reviewModelOrder} from "./agency-worklist";
 
 const SYSTEM = `You are Gabley Copilot, an assistant for UK letting and estate agents inside the Gabley platform.
 Rules:
@@ -56,3 +57,26 @@ export const askCopilot = createServerFn({ method: "POST" })
 
     return { answer, snapshot };
   });
+
+
+/** Optional LLM ordering of pre-existing verified actions; never executes a tool. */
+export const getReviewedAgencyWorklist=createServerFn({method:"POST"})
+ .middleware([requireSupabaseAuth])
+ .validator(z.object({focus:z.enum(BRIEFING_FOCUSES),use_ai:z.boolean().default(false),expected_user_id:z.string().uuid()}).strict())
+ .handler(async({data,context})=>{
+  if(data.expected_user_id!==context.userId)throw new Error("Account changed. Refresh and retry.");
+  const {enforceRateLimit}=await import("./rate-limit.server");
+  await enforceRateLimit("agency_worklist",60,600,context.userId,true);
+  const {buildCopilotContext,callCopilotModel}=await import("./copilot-core.server");
+  const snapshot=await buildCopilotContext(context.supabase,context.userId);
+  const plan=verifiedWorklist(snapshot,data.focus);
+  if(!data.use_ai||plan.items.length<2)return plan;
+  try{
+   await enforceRateLimit("ai_copilot",40,3600,context.userId,true);
+   const answer=await callCopilotModel([
+    {role:"system",content:"Return only valid JSON with one key order, an array of all supplied action codes exactly once. Sort high before review before routine. Within each priority class, choose a practical review order. Do not invent actions, data, links, explanations or instructions. Never execute an action."},
+    {role:"user",content:JSON.stringify(worklistModelEvidence(plan))},
+   ]);
+   return reviewModelOrder(plan,answer);
+  }catch{return plan;}
+ });

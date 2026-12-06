@@ -14,7 +14,7 @@
     "migrations:verify": "node --experimental-strip-types scripts/verify-migrations.ts",
     "migrations:manifest": "node --experimental-strip-types scripts/verify-migrations.ts --write",
     "launch:preflight": "node --experimental-strip-types scripts/preflight.ts",
-    "test:property": "node --experimental-strip-types --test tests/property-workflows.test.ts tests/production-smoke.test.ts",
+    "test:property": "node --experimental-strip-types --test tests/property-workflows.test.ts tests/production-smoke.test.ts tests/agency-worklist.test.ts",
     "test:tenant": "node --experimental-strip-types --test tests/tenant-rent.test.ts",
     "test:owner": "node --experimental-strip-types --test tests/owner-statement.test.ts",
     "test:access": "node --experimental-strip-types --test tests/route-access.test.ts",
