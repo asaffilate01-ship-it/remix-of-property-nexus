@@ -30,9 +30,18 @@ jobs:
           const names=[...new Set([...Object.keys(before.packages),...Object.keys(after.packages)])];
           const changed=names.filter(name=>JSON.stringify(before.packages[name])!==JSON.stringify(after.packages[name]));
           console.log('GABLEY_LOCK_SUMMARY '+JSON.stringify({count:changed.length,names:changed,manifestSame:JSON.stringify(manifestBefore)===JSON.stringify(manifestAfter),terser:after.packages['node_modules/terser']?.version}));
-          if(changed.length>20) throw Error('Candidate changes too many packages for a targeted remediation; review manually');
-          for(const name of changed)console.log('GABLEY_LOCK_CHANGE '+JSON.stringify({name,entry:after.packages[name]??null}));
+          const name='node_modules/terser',entry=after.packages[name],prior=before.packages[name];
+          if(!entry||!prior||!/^5\.51\.[3-9]\d*$/.test(entry.version)||!entry.integrity?.startsWith('sha512-')||entry.resolved!=='https://registry.npmjs.org/terser/-/terser-'+entry.version+'.tgz')throw Error('Unexpected targeted registry candidate');
+          for(const field of ['dependencies','optionalDependencies','peerDependencies','engines','bin','os','cpu'])if(JSON.stringify(entry[field]??null)!==JSON.stringify(prior[field]??null))throw Error('Targeted candidate has changed '+field);
+          if(JSON.stringify(manifestBefore)!==JSON.stringify(manifestAfter))throw Error('Manifest changed');
+          before.packages[name]=entry;
+          fs.writeFileSync('package-lock.json',JSON.stringify(before,null,2)+'\n');
+          console.log('GABLEY_TARGET_ENTRY '+JSON.stringify(entry));
+          console.log('Only the registry-resolved Terser record is retained; no platform package changes.');
+
           NODE
+      - name: Validate isolated lockfile install
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Record complete candidate audit
         run: |
           set +e
