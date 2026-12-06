@@ -714,3 +714,26 @@ test("map-area saved alerts match the same boundary and do not broaden invalid c
  assert.equal(compileSavedSearchMatcher({...criteria,radius:5}),null);
  assert.equal(compileSavedSearchMatcher({...criteria,map_area:{kind:"polygon",points:[]}}),null);
 });
+
+
+import {ownerReview} from "../src/lib/owner-review.ts";
+import {propertyServices,propertyServiceBrief} from "../src/lib/portfolio-network.ts";
+test("owner review separates missing certificate dates, expired records and inaccessible repairs",()=>{
+ const props=[{id:"p",title:"Home",address:null},{id:"q",title:"Other",address:null}];
+ const certs=[{id:"a",property_id:"p",type:"gas",status:"valid",expires_on:"2026-12-05"},{id:"b",property_id:"p",type:"epc",status:"valid",expires_on:null},{id:"c",property_id:"foreign",type:"gas",status:"valid",expires_on:"2026-12-05"}];
+ const job={id:"repair",property_id:"p",title:"Tap",status:"open",priority:"high",created_at:"2026-12-05T12:00:00Z",scheduled_for:null,contact_id:null};
+ const now=Date.parse("2026-12-06T12:00:00Z");
+ const result=ownerReview(props,certs,[job,{...job,id:"cancelled",status:"cancelled"},{...job,id:"foreign",property_id:"foreign"}],"2026-12-06",now);
+ assert.deepEqual(result.counts,{expired:1,due_soon:0,missing:1,valid:0});
+ assert.equal(result.propertiesWithoutRecords,1);assert.deepEqual(result.activeJobs?.map(j=>j.id),["repair"]);assert.equal(result.attentionJobs,1);
+ assert.equal(ownerReview(props,certs,null,"2026-12-06",now,"q").activeJobs,null);
+ assert.throws(()=>ownerReview(props,certs,[],"2026-12-06",now,"foreign"),/selection/);
+});
+test("optional portfolio services use UK catalogue and explicit enquiry draft only",()=>{
+ assert.equal(propertyServices({country:"DE"}).length,0);
+ assert.equal(propertyServices({country:"GB",dismissed:["taxnuvia"],owned:["gabley-retrofit"]}).some(s=>["taxnuvia","gabley-retrofit"].includes(s.id)),false);
+ assert.equal(propertyServices({country:"GB"}).length,3);
+ assert.match(propertyServiceBrief("dokuvera","Document versioning"),/Dokuvera/);
+ assert.match(propertyServiceBrief("dokuvera","Document versioning"),/No commitment/);
+ assert.throws(()=>propertyServiceBrief("dokuvera","x".repeat(1201)),/Invalid/);
+});

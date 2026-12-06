@@ -317,7 +317,8 @@ function MarketplacePage() {
               Discover UK properties from agents and landlords. Check recorded listing details before arranging a viewing.
             </p>
 
-            {/* Bayut-style purpose pills */}
+            <Link to="/property-matches" className="mb-4 inline-flex min-h-11 items-center gap-2 rounded-lg border border-white/40 px-3 text-sm font-medium text-white hover:bg-white/10">Match properties to your requirements <ChevronRight className="h-4 w-4" aria-hidden="true"/></Link>
+            {/* Purpose tabs */}
             <div className="flex w-fit max-w-full flex-wrap gap-1 rounded-2xl bg-white/15 backdrop-blur p-1 mb-3 ring-1 ring-white/20">
               {tabs.map((t) => {
                 const active = category === t.value;
