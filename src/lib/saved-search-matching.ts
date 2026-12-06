@@ -1,7 +1,8 @@
 import { hasMarketplaceFeatures, literalMarketplaceTerm } from "./ai-property-search.ts";
+import {isSearchArea,searchAreaContains} from "./search-area.ts";
 
 type Criteria=Record<string,unknown>;
-const accepted=new Set(["category","city","postcode","property_type","min_price","max_price","beds","baths","receptions","min_sqft","features","epc_min","tenure","furnished","bills_included","available_from","sort","q","radius"]);
+const accepted=new Set(["category","city","postcode","property_type","min_price","max_price","beds","baths","receptions","min_sqft","features","epc_min","tenure","furnished","bills_included","available_from","sort","q","radius","map_area"]);
 const categories=new Set(["all","sale","rent","hmo","commercial"]);
 const propertyTypes=new Set(["any","house","flat","bungalow","studio","room","commercial","land"]);
 const validNumber=(v:unknown)=>typeof v==="number"&&Number.isFinite(v)&&v>=0;
@@ -12,6 +13,7 @@ export function canAlertForCriteria(value:unknown):boolean {
   const c=value as Criteria;
   if(Object.keys(c).some(k=>!accepted.has(k)&&c[k]!==undefined&&c[k]!==null))return false;
   if(c.radius!==undefined&&c.radius!==null&&c.radius!==0)return false;
+  if(c.map_area!==undefined&&c.map_area!==null&&!isSearchArea(c.map_area))return false;
   if(c.category!=null&&!categories.has(String(c.category)))return false;
   if(c.property_type!=null&&!propertyTypes.has(String(c.property_type)))return false;
   for(const k of ["min_price","max_price","beds","baths","receptions","min_sqft"])if(c[k]!=null&&!validNumber(c[k]))return false;
@@ -27,6 +29,14 @@ export function canAlertForCriteria(value:unknown):boolean {
 }
 export function savedSearchMatches(l:Record<string,unknown>,c:Criteria):boolean {
   if(!canAlertForCriteria(c))return false;
+  return matchValidatedSearch(l,c);
+}
+/** Compile once per search, so geometry validation is not repeated for every candidate. */
+export function compileSavedSearchMatcher(c:Criteria){
+  if(!canAlertForCriteria(c))return null;
+  return (listing:Record<string,unknown>)=>matchValidatedSearch(listing,c);
+}
+function matchValidatedSearch(l:Record<string,unknown>,c:Criteria):boolean {
   if(c.category==="sale"&&l.purpose!=="sale")return false;
   if(c.category==="rent"&&(l.purpose!=="rent"||l.is_hmo!==false))return false;
   if(c.category==="hmo"&&l.is_hmo!==true)return false;
@@ -51,6 +61,7 @@ export function savedSearchMatches(l:Record<string,unknown>,c:Criteria):boolean 
     if(typeof c[k]==="number"&&Number(c[k])>0&&(!(typeof l[col]==="number")||Number(l[col])<Number(c[k])))return false;
   }
   if(c.features&&Array.isArray(c.features)&&!hasMarketplaceFeatures(l.features,c.features as string[]))return false;
+  if(c.map_area!=null&&!searchAreaContains(c.map_area as import("./search-area.ts").SearchArea,l.latitude,l.longitude))return false;
   if(c.epc_min&&(!["A","B","C","D","E"].includes(String(l.epc_rating))||String(l.epc_rating)>String(c.epc_min)))return false;
   if(c.tenure&&l.tenure!==c.tenure)return false;
   if(c.furnished&&l.furnished!==c.furnished)return false;

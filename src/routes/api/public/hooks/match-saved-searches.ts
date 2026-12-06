@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { canAlertForCriteria, savedSearchMatches } from "@/lib/saved-search-matching";
+import { compileSavedSearchMatcher } from "@/lib/saved-search-matching";
 import { authorizeCronRequest } from "@/lib/security.server";
 
 // Scheduled worker: records newly published matches and queues a frequency-gated
@@ -46,7 +46,7 @@ export const Route = createFileRoute("/api/public/hooks/match-saved-searches")({
         for (;;) {
           const { data: batch, error } = await supabaseAdmin
             .from("listings")
-            .select("id, slug, title, price, price_qualifier, city, postcode, listing_type, purpose, bedrooms, bathrooms, receptions, floor_area_sqft, features, epc_rating, tenure, furnished, bills_included, available_from, description, address, is_hmo, created_at, properties(property_type)")
+            .select("id, slug, title, price, price_qualifier, city, postcode, listing_type, purpose, bedrooms, bathrooms, receptions, floor_area_sqft, features, epc_rating, tenure, furnished, bills_included, available_from, description, address, is_hmo, latitude, longitude, created_at, properties(property_type)")
             .eq("marketplace_publish", true)
             .eq("status", "published")
             .gte("created_at", since)
@@ -84,17 +84,22 @@ export const Route = createFileRoute("/api/public/hooks/match-saved-searches")({
 
         for (const search of searches) {
           if(!search.alert_email&&!search.alert_push)continue;
-          if(search.polygon||!canAlertForCriteria(search.criteria??{})){unsupportedSkipped++;continue;}
+          const criteria=(search.criteria??{}) as Criteria;
+          const matches=search.polygon?null:compileSavedSearchMatcher(criteria);
+          if(!matches){unsupportedSkipped++;continue;}
           if (!savedSearchIsDue(search.frequency, search.last_notified_at, now.getTime())) continue;
           due += 1;
 
           const watermark = search.last_notified_at ?? "1970-01-01T00:00:00Z";
-          const criteria = (search.criteria ?? {}) as Criteria;
           const found = listings.filter((listing) =>
-            (listing.created_at ?? "") > watermark
-            && savedSearchMatches(listing,criteria));
+            (listing.created_at ?? "") > watermark && matches(listing));
           if (!found.length) continue;
 
+          // Recheck current consent and criteria before queueing; this is not a
+          // transactional opt-out guarantee, so delivery workers must still be audited.
+          const current=await supabaseAdmin.from("saved_searches").select("criteria,polygon,alert_email,alert_push,last_notified_at,frequency").eq("id",search.id).eq("user_id",search.user_id).maybeSingle();
+          if(current.error){writeFailures++;continue;}
+          if(!current.data||!current.data.alert_email||current.data.polygon||JSON.stringify(current.data.criteria)!==JSON.stringify(search.criteria)||current.data.last_notified_at!==search.last_notified_at||current.data.frequency!==search.frequency)continue;
           const matchRows = found.map((listing) => ({
             saved_search_id: search.id,
             listing_id: listing.id,
@@ -115,7 +120,7 @@ export const Route = createFileRoute("/api/public/hooks/match-saved-searches")({
           inserted += count ?? matchRows.length;
 
           let canAdvanceWatermark = true;
-          if (search.alert_email) {
+          if (current.data.alert_email) {
             if (!userEmailCache.has(search.user_id)) {
               const { data: userData, error: userError } = await supabaseAdmin.auth.admin.getUserById(search.user_id);
               userEmailCache.set(search.user_id, userError ? null : userData.user?.email ?? null);
@@ -152,10 +157,11 @@ export const Route = createFileRoute("/api/public/hooks/match-saved-searches")({
               }
             }
           }
-          if (search.alert_push) {pushSkipped += 1;if(!search.alert_email)canAdvanceWatermark=false;}
+          if (current.data.alert_push) {pushSkipped += 1;}
 
           if (canAdvanceWatermark) {
-            const updated=await supabaseAdmin.from("saved_searches").update({last_notified_at:notifiedAt}).eq("id",search.id).eq("user_id",search.user_id).select("id").maybeSingle();
+            const baseUpdate=supabaseAdmin.from("saved_searches").update({last_notified_at:notifiedAt}).eq("id",search.id).eq("user_id",search.user_id).eq("alert_email",true);
+            const updated=await (search.last_notified_at===null?baseUpdate.is("last_notified_at",null):baseUpdate.eq("last_notified_at",search.last_notified_at)).select("id").maybeSingle();
             if(updated.error||!updated.data)writeFailures++;
           }
         }

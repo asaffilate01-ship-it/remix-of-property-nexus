@@ -10,6 +10,7 @@ import { Trash2, Search, Bookmark, MapPin, Cloud } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/use-auth";
 import { canAlertForCriteria } from "@/lib/saved-search-matching";
+import {isSearchArea} from "@/lib/search-area";
 import { listSavedSearches, deleteSavedSearch, updateSavedSearch, saveSearch as saveSearchFn } from "@/lib/saved-searches.functions";
 
 export const Route = createFileRoute("/saved-searches")({
@@ -156,6 +157,7 @@ function SavedSearchesPage() {
                       title={it.name || labelFor(it.criteria) || "All listings"}
                       chips={chipsFor(it.criteria)}
                       criteria={it.criteria}
+                      legacyArea={it.polygon!=null}
                       when={it.created_at}
                       emailAlert={it.alert_email}
                       frequency={it.frequency}
@@ -168,7 +170,7 @@ function SavedSearchesPage() {
                 : local.map((it) => (
                     <SavedCard
                       key={it.id}
-                      title={it.q || it.city || "All listings"}
+                      title={it.q || it.city || (it.search?.map_area?"Map-area search":"All listings")}
                       chips={chipsFor((it.search ?? {}) as Record<string, unknown>)}
                       criteria={(it.search ?? {}) as Record<string, unknown>}
                       when={it.when}
@@ -193,10 +195,12 @@ function SavedCard(props: {
   frequency?: "instant" | "daily" | "weekly";
   onRemove: () => void;
   alertSupported?:boolean;
+  legacyArea?:boolean;
   busy?:boolean;
   onAlert?:(enabled:boolean,frequency:"instant"|"daily"|"weekly")=>void;
 }) {
-  const { title, chips, criteria, when, emailAlert, frequency, onRemove, alertSupported, onAlert, busy } = props;
+  const { title, chips, criteria, when, emailAlert, frequency, onRemove, alertSupported, onAlert, busy,legacyArea } = props;
+  const validArea=!legacyArea&&(criteria.map_area==null||isSearchArea(criteria.map_area));
   return (
     <Card className="border-0 shadow-card">
       <CardContent className="p-5">
@@ -215,11 +219,11 @@ function SavedCard(props: {
             <div className="text-[11px] text-muted-foreground mt-2">Saved {new Date(when).toLocaleDateString()}</div>
           </div>
           <div className="flex flex-wrap gap-1.5">
-            <Button asChild size="sm" variant="outline" className="min-h-11"><Link to="/marketplace" search={criteria as never}>Re-run</Link></Button>
+            {validArea?<Button asChild size="sm" variant="outline" className="min-h-11"><Link to="/marketplace" search={criteria as never}>Re-run</Link></Button>:<span className="text-xs text-muted-foreground">Boundary needs redrawing; re-run unavailable.</span>}
             <Button size="icon" variant="ghost" className="h-11 w-11" disabled={busy} aria-label={"Remove "+title} onClick={onRemove}><Trash2 className="h-4 w-4" /></Button>
           </div>
         </div>
-        {onAlert&&<div className="mt-4 space-y-2 border-t pt-3"><p className="text-xs text-muted-foreground">{alertSupported?"Email alerts are optional; actual delivery depends on the configured scheduled worker.":"Email alerts are not available for this map/radius or unsupported search. You can still re-run it."}</p><div className="flex flex-wrap items-center gap-2"><Button size="sm" variant="outline" className="min-h-11" disabled={busy||(!alertSupported&&!emailAlert)} onClick={()=>onAlert(!emailAlert,frequency??"daily")}>{emailAlert?"Turn email alerts off":"Enable email alerts"}</Button>{alertSupported&&emailAlert&&<select aria-label="Email alert frequency" className="min-h-11 rounded-md border bg-background px-3 text-sm" value={frequency??"daily"} disabled={busy} onChange={e=>onAlert(true,e.target.value as "instant"|"daily"|"weekly")}><option value="instant">Frequent</option><option value="daily">Daily</option><option value="weekly">Weekly</option></select>}</div></div>}
+        {onAlert&&<div className="mt-4 space-y-2 border-t pt-3"><p className="text-xs text-muted-foreground">{alertSupported?"Email alerts are optional; actual delivery depends on the configured scheduled worker.":"Email alerts are not available for this radius, legacy boundary or unsupported criteria."}</p><div className="flex flex-wrap items-center gap-2"><Button size="sm" variant="outline" className="min-h-11" disabled={busy||(!alertSupported&&!emailAlert)} onClick={()=>onAlert(!emailAlert,frequency??"daily")}>{emailAlert?"Turn email alerts off":"Enable email alerts"}</Button>{alertSupported&&emailAlert&&<select aria-label="Email alert frequency" className="min-h-11 rounded-md border bg-background px-3 text-sm" value={frequency??"daily"} disabled={busy} onChange={e=>onAlert(true,e.target.value as "instant"|"daily"|"weekly")}><option value="instant">Frequent</option><option value="daily">Daily</option><option value="weekly">Weekly</option></select>}</div></div>}
       </CardContent>
     </Card>
   );
@@ -228,6 +232,7 @@ function SavedCard(props: {
 function chipsFor(s: Record<string, unknown>): string[] {
   const out: string[] = [];
   if (s.category && s.category !== "all") out.push(String(s.category));
+  if(isSearchArea(s.map_area))out.push(s.map_area.kind==="polygon"?"Drawn area · "+s.map_area.points.length+" points":"Map viewport");
   if (s.min_price) out.push(`from £${Number(s.min_price).toLocaleString()}`);
   if (s.max_price) out.push(`to £${Number(s.max_price).toLocaleString()}`);
   if (s.beds) out.push(`${s.beds}+ beds`);

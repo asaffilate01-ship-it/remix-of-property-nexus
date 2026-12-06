@@ -57,6 +57,7 @@ import { aiParseSearch, type AiSearchFilters } from "@/lib/ai-search.functions";
 import type {AiSearchResult} from "@/lib/ai-property-search";
 import {describeHomeFilters} from "@/lib/home-search";
 import {MARKETPLACE_MAX_PAGE} from "@/lib/marketplace-pagination";
+import {isSearchArea,createSearchArea,type SearchArea} from "@/lib/search-area";
 import { toast } from "sonner";
 
 const categories = ["all", "sale", "rent", "hmo", "commercial"] as const;
@@ -91,6 +92,7 @@ const FEATURE_OPTIONS = [
 ] as const;
 
 const search = z.object({
+  map_area:z.custom<SearchArea>(isSearchArea,"Invalid saved map boundary").optional(),
   category: z.enum(categories).optional(),
   city: z.string().optional(),
   postcode: z.string().optional(),
@@ -188,31 +190,25 @@ function MarketplacePage() {
   const submitSearch = () => {
     const v=where.trim();
     const loc=v?(isPostcode(v)?{postcode:v.toUpperCase(),city:undefined}:{city:v,postcode:undefined}):{postcode:undefined,city:undefined,radius:undefined};
-    setBbox(null);setPolygon(null);
-    void setSearch({...loc,q:q.trim()||undefined});
+    void setSearch({...loc,q:q.trim()||undefined,map_area:undefined});
   };
 
   // Map-driven refinements (viewport + draw-a-search)
   const [hoverId, setHoverId] = useState<string | null>(null);
-  const [bbox, setBbox] = useState<MapBounds | null>(null);
-  const [polygon, setPolygon] = useState<MapPoint[] | null>(null);
+  const bbox=s.map_area?.kind==="viewport"?s.map_area.bounds:null;
+  const polygon=s.map_area?.kind==="polygon"?s.map_area.points:null;
+  const [mapError,setMapError]=useState("");
   const controls: MapControls = {
-    hoverId,
-    setHoverId,
-    polygon,
-    setPolygon: (p) => {
-      setPolygon(p);
-      if (p) {
-        setBbox(null);
-        toast.success("Custom map area applied");
-      }
+    hoverId,setHoverId,polygon,bounds:bbox,
+    setPolygon:(points)=>{
+      try{setMapError("");void setSearch({map_area:points?createSearchArea({kind:"polygon",points}):undefined});}
+      catch(e){setMapError(e instanceof Error?e.message:"Invalid map boundary.");}
     },
-    onSearchArea: (b) => {
-      setPolygon(null);
-      setBbox(b);
+    onSearchArea:(bounds)=>{
+      try{setMapError("");void setSearch({map_area:createSearchArea({kind:"viewport",bounds})});}
+      catch(e){setMapError(e instanceof Error?e.message:"Invalid map boundary.");}
     },
   };
-
   const scope=JSON.stringify([s,bbox,polygon]);
   const [pageState,setPageState]=useState({scope:"",page:1});
   const page=pageState.scope===scope?pageState.page:1;
@@ -274,7 +270,6 @@ function MarketplacePage() {
   const saveSearchRemote = useServerFn(saveSearchRemoteFn);
   const saveSearch = async () => {
     if(saveLock.current)return;
-    if(bbox||polygon){toast.info("Map-area searches cannot yet be saved. Clear the drawn or viewport area first.");return;}
     if(q.trim()!==(s.q??"")||where.trim()!==(s.postcode??s.city??"")){toast.info("Apply your search before saving it.");return;}
     saveLock.current=true;setSavingSearch(true);
     try {
@@ -284,7 +279,7 @@ function MarketplacePage() {
       if(error&&error.name!=="AuthSessionMissingError")throw error;
       if(user){
         await saveSearchRemote({data:{
-          name:(s.q||s.postcode||s.city||"All listings").slice(0,120),
+          name:(s.q||s.postcode||s.city||(s.map_area?"Map-area search":"All listings")).slice(0,120),
           criteria:{...s} as Record<string,unknown>,
           alert_email:false,alert_push:false,frequency:"daily",
         }});
@@ -301,7 +296,7 @@ function MarketplacePage() {
   };
 
   const clearSearch=(keepCategory:boolean)=>{
-    setQ("");setWhere("");setBbox(null);setPolygon(null);
+    setQ("");setWhere("");setMapError("");
     void navigate({search:keepCategory&&category!=="all"?{category}:{}});
   };
 
@@ -356,8 +351,7 @@ function MarketplacePage() {
               onApply={(filters, summary, mode) => {
                 setWhere(filters.city ?? filters.postcode ?? "");
                 setQ(filters.q ?? "");
-                setBbox(null);
-                setPolygon(null);
+                setMapError("");
                 navigate({
                   search: {
                     category: filters.category,
@@ -490,8 +484,8 @@ function MarketplacePage() {
                     key={c.name}
                     type="button"
                     onClick={() => {
-                      setWhere(c.name);setBbox(null);setPolygon(null);
-                      setSearch({ city: c.name, postcode: undefined });
+                      setWhere(c.name);setMapError("");
+                      setSearch({ city: c.name, postcode: undefined,map_area:undefined });
                     }}
                     className="snap-start group relative shrink-0 w-[180px] sm:w-[220px] aspect-[4/3] rounded-2xl overflow-hidden border bg-muted text-left hover:shadow-xl transition-all"
                   >
@@ -589,7 +583,8 @@ function MarketplacePage() {
                 </Badge>
               ))}
               {bbox && <Badge variant="secondary">map area</Badge>}
-              {polygon && <Badge variant="secondary">drawn area</Badge>}
+              {polygon && <Badge variant="secondary">drawn area · {polygon.length} points</Badge>}
+              {s.map_area&&<Button type="button" size="sm" variant="outline" className="min-h-11" onClick={()=>{setMapError("");void setSearch({map_area:undefined});}}>Clear map area</Button>}
               <Button
                 variant="ghost"
                 size="sm"
@@ -602,6 +597,8 @@ function MarketplacePage() {
           )}
         </section>
 
+        {mapError&&<p role="alert" className="container mx-auto px-4 pb-3 text-sm text-destructive">{mapError}</p>}
+        {s.map_area&&<p className="container mx-auto px-4 pb-3 text-xs text-muted-foreground">Saved map boundary is applied to all result pages. You can save this search with its boundary; email alerts require supported filters and an enabled worker.</p>}
         <section className={view === "split" ? "px-4 pb-16" : "container mx-auto px-4 pb-16"}>
           {isError ? <Card role="alert"><CardContent className="space-y-3 p-6"><p>Unable to load listings. Your search criteria have been retained.</p><Button onClick={()=>void refetch()}>Try again</Button></CardContent></Card> : isLoading ? (
             <div className="container mx-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
@@ -675,6 +672,7 @@ function SplitView({ listings, controls, compareFor }: { listings: MapListing[];
           onHoverListing={controls.setHoverId}
           onSearchArea={controls.onSearchArea}
           polygon={controls.polygon}
+          searchBounds={controls.bounds}
           onPolygonChange={controls.setPolygon}
         />
       </div>
@@ -1174,6 +1172,7 @@ type MapControls = {
   setHoverId: (id: string | null) => void;
   onSearchArea: (b: MapBounds) => void;
   polygon: MapPoint[] | null;
+  bounds:MapBounds|null;
   setPolygon: (p: MapPoint[] | null) => void;
 };
 
@@ -1189,6 +1188,7 @@ function MapView({ listings, controls, compareFor }: { listings: MapListing[]; c
           onHoverListing={controls.setHoverId}
           onSearchArea={controls.onSearchArea}
           polygon={controls.polygon}
+          searchBounds={controls.bounds}
           onPolygonChange={controls.setPolygon}
         />
       </div>

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { MarkerClusterer, type Marker } from "@googlemaps/markerclusterer";
 import { listingPriceDisplay } from "@/lib/marketplace-presentation";
 import { loadGoogleMaps } from "@/lib/googleMaps";
+import {MAX_SEARCH_AREA_POINTS,validAreaPolygon,createSearchArea} from "@/lib/search-area";
 
 export type MapBounds = { north: number; south: number; east: number; west: number };
 export type MapPoint = { lat: number; lng: number };
@@ -28,6 +29,7 @@ export function GoogleListingsMap({
   onSearchArea,
   onPolygonChange,
   polygon,
+  searchBounds,
 }: {
   listings: Listing[];
   onMarkerClick?: (l: Listing) => void;
@@ -39,6 +41,7 @@ export function GoogleListingsMap({
   /** Called when the user finishes (or clears) a draw-a-search shape. */
   onPolygonChange?: (path: MapPoint[] | null) => void;
   polygon?: MapPoint[] | null;
+  searchBounds?:MapBounds|null;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const mapRef = useRef<google.maps.Map | null>(null);
@@ -55,6 +58,10 @@ export function GoogleListingsMap({
   const [ready, setReady] = useState(false);
   const [drawing, setDrawing] = useState(false);
   const [moved, setMoved] = useState(false);
+  const [points,setPoints]=useState<MapPoint[]>([]);
+  const [drawError,setDrawError]=useState("");
+  const areaRef=useRef({polygon,searchBounds});areaRef.current={polygon,searchBounds};
+  const savedBoundsRef=useRef<google.maps.Rectangle|null>(null);
 
   markerClickRef.current = onMarkerClick;
   hoverRef.current = onHoverListing;
@@ -125,7 +132,8 @@ export function GoogleListingsMap({
           clustererRef.current.addMarkers(created);
         }
 
-        if (withGeo.length === 1) {
+        if(areaRef.current.polygon||areaRef.current.searchBounds){/* preserve applied area rather than refit to each page */}
+        else if (withGeo.length === 1) {
           mapRef.current.setCenter(bounds.getCenter());
           mapRef.current.setZoom(14);
         } else if (withGeo.length > 1) {
@@ -148,90 +156,47 @@ export function GoogleListingsMap({
     });
   }, [activeId]);
 
-  // --- Draw-a-search ------------------------------------------------------
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !window.google) return;
-    const clearListeners = () => {
-      listenersRef.current.forEach((l) => l.remove());
-      listenersRef.current = [];
-    };
-
-    if (!drawing) {
-      clearListeners();
-      map.setOptions({ draggable: true, draggableCursor: undefined });
-      drawingRef.current?.setMap(null);
-      drawingRef.current = null;
-      return;
-    }
-
-    shapeRef.current?.setMap(null);
-    shapeRef.current = null;
-    map.setOptions({ draggable: false, draggableCursor: "crosshair" });
-
-    const line = new google.maps.Polyline({
-      map,
-      clickable: false,
-      strokeColor: "#0a7d49",
-      strokeWeight: 3,
+  // Click/tap vertices rather than relying on desktop mouse dragging.
+  useEffect(()=>{
+    const instance=mapRef.current;
+    if(!ready||!instance||!drawing)return;
+    const listener=instance.addListener("click",(event:google.maps.MapMouseEvent)=>{
+      if(!event.latLng)return;
+      const next={lat:event.latLng.lat(),lng:event.latLng.lng()};
+      setPoints(previous=>previous.length>=MAX_SEARCH_AREA_POINTS?previous:[...previous,next]);
+      setDrawError("");
     });
-    drawingRef.current = line;
-
-    let active = false;
-    const start = () => {
-      active = true;
-      line.setPath([]);
-    };
-    const move = (e: google.maps.MapMouseEvent) => {
-      if (!active || !e.latLng) return;
-      line.getPath().push(e.latLng);
-    };
-    const finish = () => {
-      if (!active) return;
-      active = false;
-      const path = line
-        .getPath()
-        .getArray()
-        .map((p) => ({ lat: p.lat(), lng: p.lng() }));
-      line.setMap(null);
-      drawingRef.current = null;
-      setDrawing(false);
-      if (path.length < 3) {
-        polygonChangeRef.current?.(null);
-        return;
-      }
-      shapeRef.current = new google.maps.Polygon({
-        map,
-        paths: path,
-        strokeColor: "#0a7d49",
-        strokeWeight: 2,
-        fillColor: "#0a7d49",
-        fillOpacity: 0.1,
-        clickable: false,
-      });
-      polygonChangeRef.current?.(path);
-    };
-
-    listenersRef.current = [
-      map.addListener("mousedown", start),
-      map.addListener("mousemove", move),
-      map.addListener("mouseup", finish),
-    ];
-    const upHandler = () => finish();
-    window.addEventListener("mouseup", upHandler);
-    return () => {
-      window.removeEventListener("mouseup", upHandler);
-      clearListeners();
-    };
-  }, [drawing]);
-
-  // Reflect an externally cleared polygon
-  useEffect(() => {
-    if (!polygon && shapeRef.current) {
-      shapeRef.current.setMap(null);
-      shapeRef.current = null;
+    return()=>listener.remove();
+  },[drawing,ready]);
+  useEffect(()=>{
+    drawingRef.current?.setMap(null);drawingRef.current=null;
+    if(!drawing||!ready||!mapRef.current)return;
+    drawingRef.current=new google.maps.Polyline({map:mapRef.current,path:points,strokeColor:"#0a7d49",strokeWeight:3,clickable:false});
+    return()=>{drawingRef.current?.setMap(null);drawingRef.current=null;};
+  },[points,drawing,ready]);
+  useEffect(()=>{
+    const instance=mapRef.current;
+    if(!ready||!instance)return;
+    shapeRef.current?.setMap(null);shapeRef.current=null;
+    savedBoundsRef.current?.setMap(null);savedBoundsRef.current=null;
+    if(polygon?.length){
+      shapeRef.current=new google.maps.Polygon({map:instance,paths:polygon,strokeColor:"#0a7d49",strokeWeight:2,fillColor:"#0a7d49",fillOpacity:.1,clickable:false});
+      const bounds=new google.maps.LatLngBounds();polygon.forEach(point=>bounds.extend(point));instance.fitBounds(bounds,32);
+    }else if(searchBounds){
+      savedBoundsRef.current=new google.maps.Rectangle({map:instance,bounds:searchBounds,strokeColor:"#0a7d49",strokeWeight:2,fillColor:"#0a7d49",fillOpacity:.08,clickable:false});
+      instance.fitBounds(searchBounds,32);
     }
-  }, [polygon]);
+    setMoved(false);
+    return()=>{shapeRef.current?.setMap(null);savedBoundsRef.current?.setMap(null);shapeRef.current=null;savedBoundsRef.current=null;};
+  },[ready,polygon,searchBounds]);
+  function finishDraw(){
+    try{
+      if(!validAreaPolygon(points))throw new Error("Choose 3–64 distinct points forming a non-overlapping boundary.");
+      const area=createSearchArea({kind:"polygon",points});
+      if(area.kind!=="polygon")return;
+      polygonChangeRef.current?.(area.points);setDrawing(false);setPoints([]);setDrawError("");
+    }catch(e){setDrawError(e instanceof Error?e.message:"Invalid shape.");}
+  }
 
   if (err) {
     return (
@@ -247,25 +212,8 @@ export function GoogleListingsMap({
 
       {ready && (onPolygonChange || onSearchArea) && (
         <div className="pointer-events-none absolute inset-x-0 top-3 flex flex-wrap items-center justify-center gap-2 px-3">
-          {onPolygonChange && (
-            <button
-              type="button"
-              onClick={() => {
-                if (shapeRef.current) {
-                  shapeRef.current.setMap(null);
-                  shapeRef.current = null;
-                  onPolygonChange(null);
-                  setDrawing(false);
-                  return;
-                }
-                setDrawing((d) => !d);
-              }}
-              className="pointer-events-auto rounded-full bg-card/95 px-3.5 py-2 text-xs font-semibold shadow-lg ring-1 ring-border backdrop-blur hover:bg-card"
-            >
-              {shapeRef.current ? "Clear shape" : drawing ? "Drawing… drag on map" : "Draw a search"}
-            </button>
-          )}
-          {onSearchArea && moved && (
+          {onPolygonChange&&(drawing?<div className="pointer-events-auto max-w-full space-y-2 rounded-xl border bg-card p-2 shadow-lg"><p className="px-1 text-xs">Tap the map to add corners ({points.length}/{MAX_SEARCH_AREA_POINTS})</p><div className="flex flex-wrap gap-1"><button type="button" className="min-h-11 rounded-md bg-primary px-3 text-xs text-primary-foreground" disabled={points.length<3} onClick={finishDraw}>Finish area</button><button type="button" className="min-h-11 rounded-md border px-3 text-xs" disabled={!points.length} onClick={()=>{setPoints(p=>p.slice(0,-1));setDrawError("");}}>Undo</button><button type="button" className="min-h-11 rounded-md border px-3 text-xs" onClick={()=>{setDrawing(false);setPoints([]);setDrawError("");}}>Cancel</button></div>{drawError&&<p role="alert" className="text-xs text-destructive">{drawError}</p>}</div>:<button type="button" className="pointer-events-auto min-h-11 rounded-full border bg-card px-3 text-xs font-semibold shadow-lg" onClick={()=>{setPoints([]);setDrawError("");setDrawing(true);}}>Draw {polygon?"new area":"a search"}</button>)}
+          {onSearchArea && moved && !drawing && (
             <button
               type="button"
               onClick={() => {
@@ -276,7 +224,7 @@ export function GoogleListingsMap({
                 onSearchArea({ north: ne.lat(), south: sw.lat(), east: ne.lng(), west: sw.lng() });
                 setMoved(false);
               }}
-              className="pointer-events-auto rounded-full bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground shadow-lg hover:opacity-95"
+              className="pointer-events-auto min-h-11 rounded-full bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground shadow-lg hover:opacity-95"
             >
               Search this area
             </button>
