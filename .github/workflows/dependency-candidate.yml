@@ -1,0 +1,50 @@
+name: Dependency remediation candidate
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/dependency-candidate.yml'
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Generate targeted lockfile candidate without install scripts
+        run: |
+          cp package-lock.json "$RUNNER_TEMP/gabley-before.json"
+          cp package.json "$RUNNER_TEMP/gabley-manifest-before.json"
+          npm update terser --package-lock-only --ignore-scripts --no-audit --no-fund
+          node <<'NODE'
+          const fs=require('node:fs');
+          const before=JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+'/gabley-before.json','utf8'));
+          const after=JSON.parse(fs.readFileSync('package-lock.json','utf8'));
+          const manifestBefore=JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+'/gabley-manifest-before.json','utf8'));
+          const manifestAfter=JSON.parse(fs.readFileSync('package.json','utf8'));
+          const names=[...new Set([...Object.keys(before.packages),...Object.keys(after.packages)])];
+          const changed=names.filter(name=>JSON.stringify(before.packages[name])!==JSON.stringify(after.packages[name]));
+          console.log('GABLEY_LOCK_SUMMARY '+JSON.stringify({count:changed.length,names:changed,manifestSame:JSON.stringify(manifestBefore)===JSON.stringify(manifestAfter),terser:after.packages['node_modules/terser']?.version}));
+          if(changed.length>20) throw Error('Candidate changes too many packages for a targeted remediation; review manually');
+          for(const name of changed)console.log('GABLEY_LOCK_CHANGE '+JSON.stringify({name,entry:after.packages[name]??null}));
+          NODE
+      - name: Record complete candidate audit
+        run: |
+          set +e
+          npm audit --package-lock-only --json > candidate-audit.json
+          status=$?
+          printf '%s\n' "$status"
+          node -e 'const r=JSON.parse(require("fs").readFileSync("candidate-audit.json","utf8")); if(!r.vulnerabilities)throw Error("Missing audit report"); for(const [name,v] of Object.entries(r.vulnerabilities)) console.log("GABLEY_ADVISORY "+JSON.stringify({name,severity:v.severity,range:v.range,fix:v.fixAvailable}));'
+      - uses: actions/upload-artifact@v7
+        with:
+          name: gabley-dependency-candidate
+          path: |
+            package-lock.json
+            candidate-audit.json
+          if-no-files-found: error
+          retention-days: 7
