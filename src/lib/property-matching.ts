@@ -12,6 +12,8 @@ export type MatchRequirements={
  city?:string;
  postcodePrefix?:string;
  maxPriceGBP?:number;
+ commercialPurpose?:"sale"|"rent";
+ requiredFeatures?:string[];
  minBedrooms?:number;
  minBathrooms?:number;
  propertyType?:PropertyType;
@@ -28,6 +30,7 @@ export type MatchListing={
  city?:string|null;
  postcode?:string|null;
  price?:number|null;
+ price_qualifier?:string|null;
  currency?:string|null;
  bedrooms?:number|null;
  bathrooms?:number|null;
@@ -46,6 +49,15 @@ const typeSet=new Set<PropertyType>(["house","flat","bungalow","studio","room","
 const featuresOf=(list:unknown):string[]=>Array.isArray(list)?
  list.filter((x):x is string=>typeof x==="string").map(x=>normal(x)).filter(Boolean):[];
 
+/** Match UK postcode districts by boundary, and full postcodes exactly. */
+export function matchesPropertyPostcode(value:string|null|undefined,requested:string):boolean{
+ const compact=(v:string)=>v.replace(/\s+/g,"").toUpperCase();
+ const valid=/^(?:GIR0AA|[A-Z]{1,2}\d[A-Z\d]?(?:\d[A-Z]{2})?)$/;
+ const want=compact(requested),got=compact(value??"");
+ if(!valid.test(want)||!valid.test(got))return false;
+ if(/\d[A-Z]{2}$/.test(want))return got===want;
+ return (/\d[A-Z]{2}$/.test(got)?got.slice(0,-3):got)===want;
+}
 export function matchPublishedProperties<T extends MatchListing>(
  requirements:MatchRequirements, listings:readonly T[], limit=30
 ):MatchedListing<T>[]{
@@ -54,8 +66,12 @@ export function matchPublishedProperties<T extends MatchListing>(
  if(requirements.minBedrooms!==undefined&&!validCount(requirements.minBedrooms))throw new Error("Invalid bedroom requirement");
  if(requirements.minBathrooms!==undefined&&!validCount(requirements.minBathrooms))throw new Error("Invalid bathroom requirement");
  if(requirements.propertyType&&!typeSet.has(requirements.propertyType))throw new Error("Invalid property type");
- if((requirements.preferredFeatures?.length??0)>12)throw new Error("Too many feature preferences");
- const city=normal(requirements.city),postcode=normal(requirements.postcodePrefix).replace(/\s/g,"");
+ if((requirements.preferredFeatures?.length??0)>12||(requirements.requiredFeatures?.length??0)>12)throw new Error("Too many feature preferences");
+ if(requirements.commercialPurpose!==undefined&&(requirements.intent!=="commercial"||!["sale","rent"].includes(requirements.commercialPurpose)))throw new Error("Invalid commercial transaction type");
+ if(requirements.intent==="commercial"&&requirements.maxPriceGBP!==undefined&&!requirements.commercialPurpose)throw new Error("Choose commercial sale or rent before comparing a budget");
+ const required=[...new Set((requirements.requiredFeatures??[]).map(normal).filter(Boolean))];
+ const city=normal(requirements.city),postcode=normal(requirements.postcodePrefix);
+ if(postcode&&!/^(?:GIR0AA|[A-Z]{1,2}\d[A-Z\d]?(?:\d[A-Z]{2})?)$/i.test(postcode.replace(/\s/g,"")))throw new Error("Enter a valid UK postcode or district");
  const preferred=[...new Set((requirements.preferredFeatures??[]).map(normal).filter(Boolean))];
  const output:MatchedListing<T>[]=[];
  const seen=new Set<string>();
@@ -66,16 +82,18 @@ export function matchPublishedProperties<T extends MatchListing>(
   seen.add(l.id);
   const kind=normal(l.purpose||l.listing_type);
   const intent=l.is_hmo||kind==="room"?"hmo":kind;
-  if(requirements.intent!==intent){
-   if(!(requirements.intent==="commercial"&&normal(l.propertyType)==="commercial"))continue;
-  }
-  if(l.currency!=="GBP"||!validAmount(l.price))continue; // do not silently compare currencies or POA
+  if(requirements.intent==="commercial"){
+   if(normal(l.propertyType)!=="commercial"||(requirements.commercialPurpose&&kind!==requirements.commercialPurpose))continue;
+  }else if(requirements.intent!==intent||normal(l.propertyType)==="commercial")continue;
+  if(l.price_qualifier==="poa"||l.currency!=="GBP"||!validAmount(l.price))continue; // do not silently compare currencies or POA
   if(requirements.maxPriceGBP!==undefined&&l.price>requirements.maxPriceGBP)continue;
   if(requirements.minBedrooms!==undefined&&(!validCount(l.bedrooms)||l.bedrooms<requirements.minBedrooms))continue;
   if(requirements.minBathrooms!==undefined&&(!validCount(l.bathrooms)||l.bathrooms<requirements.minBathrooms))continue;
   if(requirements.propertyType&&normal(l.propertyType)!==requirements.propertyType)continue;
   if(city&&!normal(l.city).includes(city))continue;
-  if(postcode&&!normal(l.postcode).replace(/\s/g,"").startsWith(postcode))continue;
+  if(postcode&&!matchesPropertyPostcode(l.postcode,postcode))continue;
+  const availableFeatures=featuresOf(l.features);
+  if(!required.every(feature=>availableFeatures.includes(feature)))continue;
 
   let score=55;
   const reasons=[requirements.intent==="sale"?"For sale":requirements.intent==="rent"?"To rent":requirements.intent==="hmo"?"HMO/room":"Commercial"];
@@ -84,14 +102,14 @@ export function matchPublishedProperties<T extends MatchListing>(
   if(requirements.maxPriceGBP!==undefined){
    const difference=(requirements.maxPriceGBP-l.price)/requirements.maxPriceGBP;
    score+=Math.round(6+Math.min(.3,Math.max(0,difference))/.3*8);
-   reasons.push("Within your "+(requirements.intent==="rent"||requirements.intent==="hmo"?"monthly rent":"purchase")+" budget");
+   reasons.push("Within your "+(requirements.intent==="commercial"?"recorded asking-price":requirements.intent==="rent"||requirements.intent==="hmo"?"monthly rent":"purchase")+" budget");
   }
   if(requirements.propertyType){score+=7;reasons.push("Your selected property type");}
   if(requirements.minBedrooms!==undefined){score+=4;reasons.push("Meets bedroom requirement");}
   if(requirements.minBathrooms!==undefined){score+=3;reasons.push("Meets bathroom requirement");}
+  if(required.length)reasons.push("Required features: "+required.join(", "));
   if(preferred.length){
-   const features=featuresOf(l.features);
-   const matched=preferred.filter(f=>features.some(available=>available===f));
+   const matched=preferred.filter(f=>availableFeatures.includes(f));
    score+=Math.round(12*matched.length/preferred.length);
    if(matched.length)reasons.push("Preferred features: "+matched.join(", "));
    if(matched.length<preferred.length)reasons.push("Not confirmed: "+preferred.filter(f=>!matched.includes(f)).join(", "));
@@ -100,6 +118,6 @@ export function matchPublishedProperties<T extends MatchListing>(
   output.push({listing:l,score:Math.min(100,score),reasons});
  }
  return output.sort((a,b)=>b.score-a.score||
-  (a.listing.price??0)-(b.listing.price??0)||
+  (requirements.intent==="commercial"?0:(a.listing.price??0)-(b.listing.price??0))||
   a.listing.id.localeCompare(b.listing.id)).slice(0,limit);
 }
