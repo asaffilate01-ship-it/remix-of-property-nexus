@@ -19,6 +19,7 @@ import { Bed, Bath, MapPin, Calendar, Ruler, Zap, Shield, ChevronLeft, ChevronRi
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { ListingImage } from "@/components/ListingImage";
 import { PhoneReveal } from "@/components/PhoneReveal";
+import { normalizeContactNumber } from "@/lib/contact-links";
 import { GoogleListingsMap } from "@/components/GoogleListingsMap";
 import { useEffect } from "react";
 
@@ -319,6 +320,7 @@ function ListingDetail() {
                   email={l.agencies.email}
                   whatsapp={l.agencies.phone}
                   agencyName={l.agencies.name}
+                  callbackTarget={{ kind: "listing", listingId: l.id }}
                   context={`Enquiry about "${l.title}" on Gabley.`}
                 />
                 {l.agencies.website && (
@@ -353,9 +355,7 @@ function ListingDetail() {
         price={price}
         priceSuffix={priceSuffix}
         phone={l.agencies?.phone ?? null}
-        email={l.agencies?.email ?? null}
         agencyName={l.agencies?.name ?? "the agent"}
-        title={l.title}
       />
     </Shell>
   );
@@ -407,17 +407,14 @@ function StickyEnquiryBar({
   price,
   priceSuffix,
   phone,
-  email,
   agencyName,
-  title,
 }: {
   price: string;
   priceSuffix: string;
   phone: string | null;
-  email: string | null;
   agencyName: string;
-  title: string;
 }) {
+  const directPhone = normalizeContactNumber(phone);
   return (
     <div className="lg:hidden sticky bottom-0 z-40 border-t bg-background/95 backdrop-blur pb-[env(safe-area-inset-bottom)]">
       <div className="container mx-auto flex items-center gap-3 px-4 py-3">
@@ -428,21 +425,15 @@ function StickyEnquiryBar({
           </div>
           <div className="truncate text-[11px] text-muted-foreground">{agencyName}</div>
         </div>
-        {phone && (
-          <Button asChild variant="outline" size="sm">
-            <a href={`tel:${phone}`} aria-label={`Call ${agencyName}`}>
+        {directPhone && (
+          <Button asChild variant="outline" className="min-h-11">
+            <a href={`tel:${directPhone}`} aria-label={`Call ${agencyName}`}>
               Call
             </a>
           </Button>
         )}
-        <Button asChild size="sm">
-          <a
-            href={
-              email
-                ? `mailto:${email}?subject=${encodeURIComponent(`Enquiry about ${title}`)}`
-                : "#enquire"
-            }
-          >
+        <Button asChild className="min-h-11">
+          <a href="#enquire">
             Enquire
           </a>
         </Button>
@@ -719,9 +710,9 @@ function LeadForm({ listingId }: { listingId: string }) {
     finally { setBusy(false); }
   };
   return (
-    <Card className="border-0 shadow-card">
+    <Card id="enquire" className="border-0 shadow-card scroll-mt-24">
       <CardContent className="p-5 space-y-3">
-        <div className="font-semibold">Request a viewing</div>
+        <h2 className="font-semibold">Request a viewing</h2>
         <div className="space-y-2"><Label>Name</Label><Input value={name} onChange={(e) => setName(e.target.value)} /></div>
         <div className="grid grid-cols-2 gap-2">
           <div className="space-y-2"><Label>Email</Label><Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></div>
