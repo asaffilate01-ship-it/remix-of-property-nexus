@@ -559,6 +559,48 @@ export const submitLead = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
+/** Resolve the public recipient on the server; never trust an agency/owner ID from the caller. */
+export const submitCallbackRequest = createServerFn({ method: "POST" })
+  .validator(z.object({
+    target: z.discriminatedUnion("kind", [
+      z.object({ kind: z.literal("listing"), listingId: z.string().uuid() }),
+      z.object({ kind: z.literal("agency"), slug: z.string().trim().min(1).max(200) }),
+    ]),
+    name: z.string().trim().min(1).max(199),
+    phone: z.string().trim().max(49),
+    time: z.enum(["morning", "afternoon", "evening"]),
+    message: z.string().trim().max(4000).default(""),
+  }))
+  .handler(async ({ data }) => {
+    const { enforceRateLimit } = await import("./rate-limit.server");
+    await enforceRateLimit("submit_lead", 5, 600, undefined, true);
+    const { normalizeContactNumber, callbackMessage } = await import("./contact-links");
+    const phone = normalizeContactNumber(data.phone);
+    if (!phone) throw new Error("Enter a valid UK or international telephone number.");
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    let recipient: { agency_id: string | null; owner_id?: string; listing_id?: string };
+    if (data.target.kind === "listing") {
+      const listing = await getPublicListingRecipient(supabaseAdmin, data.target.listingId);
+      recipient = { ...listing, listing_id: data.target.listingId };
+      if (listing.agency_id) {
+        const { data: agency, error } = await supabaseAdmin.from("agencies")
+          .select("id").eq("id", listing.agency_id).eq("is_published", true).maybeSingle();
+        if (error || !agency) throw new Error("This agency is not available for callbacks.");
+      }
+    } else {
+      const { data: agency, error } = await supabaseAdmin.from("agencies")
+        .select("id").eq("slug", data.target.slug).eq("is_published", true).maybeSingle();
+      if (error || !agency) throw new Error("This agency is not available for callbacks.");
+      recipient = { agency_id: agency.id };
+    }
+    const { error } = await supabaseAdmin.from("leads").insert({
+      ...recipient, name: data.name, phone, source: "callback",
+      message: callbackMessage(data.time, data.message),
+    });
+    if (error) throw new Error("We could not save your callback request. Please try again.");
+    return { ok: true };
+  });
+
 const contactTopicSchema = z.enum(["demo", "migration", "pricing", "support", "press"]);
 
 /** Server-owned intake for the public contact page. */
