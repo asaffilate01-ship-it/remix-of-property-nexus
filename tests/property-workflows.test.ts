@@ -1,3 +1,4 @@
+import { normalizeContactNumber, whatsappContactUrl, callbackMessage } from "../src/lib/contact-links.ts";
 import { DEMO_STATEMENT_ROWS, optionsForDemoRow, summarizeDemoReview, summarizeDemoStatement } from "../src/lib/demo-statement.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -736,4 +737,16 @@ test("optional portfolio services use UK catalogue and explicit enquiry draft on
  assert.match(propertyServiceBrief("dokuvera","Document versioning"),/Dokuvera/);
  assert.match(propertyServiceBrief("dokuvera","Document versioning"),/No commitment/);
  assert.throws(()=>propertyServiceBrief("dokuvera","x".repeat(1201)),/Invalid/);
+});
+
+test("public contact links use validated international numbers and encode WhatsApp messages", () => {
+  assert.equal(normalizeContactNumber("07700 900123"), "+447700900123");
+  assert.equal(normalizeContactNumber("020 7946 0123"), "+442079460123");
+  assert.equal(normalizeContactNumber("+44 (0) 7700 900123"), "+447700900123");
+  assert.equal(normalizeContactNumber("0044 7700 900123"), "+447700900123");
+  assert.equal(normalizeContactNumber("+92 300 1234567"), "+923001234567");
+  for (const input of ["", "javascript:alert(1)", "07700 900123 ext 1", "+4407700900123", "7700900123", "123"]) assert.equal(normalizeContactNumber(input), null);
+  assert.equal(whatsappContactUrl("07700 900123", "Hello & thanks"), "https://wa.me/447700900123?text=Hello%20%26%20thanks");
+  assert.equal(whatsappContactUrl("invalid"), null);
+  assert.equal(callbackMessage("afternoon", "  Please call  "), "Callback requested\nPreferred time (UK): afternoon\nPlease call");
 });
