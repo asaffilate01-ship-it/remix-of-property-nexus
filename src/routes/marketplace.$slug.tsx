@@ -24,7 +24,7 @@ import { PropertyAreaChecks } from "@/components/PropertyAreaChecks";
 import { GoogleListingsMap } from "@/components/GoogleListingsMap";
 import { useEffect } from "react";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { SaveListingButton } from "@/components/marketplace/SaveListingButton";
 import { OfferDialog } from "@/components/marketplace/OfferDialog";
@@ -679,53 +679,62 @@ function AreaMap({ lat, lng, postcode }: { lat: number | null; lng: number | nul
 
 
 function ShareCard({ slug, title }: { slug: string; title: string }) {
-  const share = async () => {
-    const url = `${window.location.origin}/marketplace/${slug}`;
-    if (navigator.share) {
-      try { await navigator.share({ title, url }); } catch { /* user cancelled */ }
-    } else {
-      await navigator.clipboard.writeText(url);
-      toast.success("Link copied");
-    }
+  const url = siteUrl("/marketplace/" + encodeURIComponent(slug));
+  const whatsapp = "https://wa.me/?text=" + encodeURIComponent(title + "\n" + url);
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(url); toast.success("Link copied"); }
+    catch { toast.error("Could not copy automatically. Select the link below."); }
   };
-  return (
-    <Card className="border-0 shadow-card">
-      <CardContent className="p-4 flex items-center justify-between">
-        <span className="text-sm">Like this? Share it.</span>
-        <Button variant="outline" size="sm" onClick={share}><Share2 className="h-4 w-4 mr-1" /> Share</Button>
-      </CardContent>
-    </Card>
-  );
+  const share = async () => {
+    if (navigator.share) {
+      try { await navigator.share({ title, url }); return; }
+      catch (error) { if (error instanceof Error && error.name === "AbortError") return; }
+    }
+    await copy();
+  };
+  return <Card className="border-0 shadow-card"><CardContent className="space-y-3 p-4">
+    <h2 className="font-medium">Share this property</h2>
+    <div className="flex flex-wrap gap-2">
+      <Button variant="outline" className="min-h-11" onClick={() => void share()}><Share2 className="mr-1 h-4 w-4"/>Share / copy</Button>
+      <Button asChild variant="outline" className="min-h-11"><a href={whatsapp} target="_blank" rel="noopener noreferrer">Share on WhatsApp</a></Button>
+    </div>
+    <label className="block text-xs text-muted-foreground">Public listing link<Input readOnly value={url} className="mt-1 text-xs" onFocus={event => event.target.select()}/></label>
+  </CardContent></Card>;
 }
 
 function LeadForm({ listingId }: { listingId: string }) {
-  const [name, setName] = useState(""); const [email, setEmail] = useState(""); const [phone, setPhone] = useState(""); const [message, setMessage] = useState("I'd like to arrange a viewing.");
+  const [name, setName] = useState(""); const [email, setEmail] = useState(""); const [phone, setPhone] = useState("");
+  const [message, setMessage] = useState("I'd like to arrange a viewing.");
   const [busy, setBusy] = useState(false);
+  const lock = useRef(false);
   const fn = useServerFn(submitLead);
   const submit = async () => {
-    setBusy(true);
+    if (lock.current || !name.trim() || (!email.trim() && !phone.trim())) return;
+    const normalPhone = phone.trim() ? normalizeContactNumber(phone) : null;
+    if (phone.trim() && !normalPhone) { toast.error("Enter a valid UK or international telephone number."); return; }
+    lock.current = true; setBusy(true);
     try {
-      await fn({ data: { listing_id: listingId, name, email: email || undefined, phone: phone || undefined, message } });
-      toast.success("Enquiry sent — they'll be in touch soon.");
+      const result = await fn({ data: { listing_id: listingId, name: name.trim(), email: email.trim() || undefined, phone: normalPhone || undefined, message: message.trim() } });
+      if (!result.ok) throw new Error("Enquiry not saved");
+      toast.success("Your enquiry was saved for the listing recipient.");
       setName(""); setEmail(""); setPhone(""); setMessage("");
-    } catch (e) { toast.error(e instanceof Error ? e.message : "Failed to send"); }
-    finally { setBusy(false); }
+    } catch { toast.error("Could not save your enquiry. Check your connection and try again."); }
+    finally { lock.current = false; setBusy(false); }
   };
-  return (
-    <Card id="enquire" className="border-0 shadow-card scroll-mt-24">
-      <CardContent className="p-5 space-y-3">
-        <h2 className="font-semibold">Request a viewing</h2>
-        <div className="space-y-2"><Label>Name</Label><Input value={name} onChange={(e) => setName(e.target.value)} /></div>
-        <div className="grid grid-cols-2 gap-2">
-          <div className="space-y-2"><Label>Email</Label><Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></div>
-          <div className="space-y-2"><Label>Phone</Label><Input value={phone} onChange={(e) => setPhone(e.target.value)} /></div>
-        </div>
-        <div className="space-y-2"><Label>Message</Label><Textarea rows={4} value={message} onChange={(e) => setMessage(e.target.value)} /></div>
-        <Button className="w-full" onClick={submit} disabled={busy || !name || (!email && !phone)}>{busy ? "Sending…" : "Send enquiry"}</Button>
-        <p className="text-xs text-muted-foreground text-center">Enquiries are sent directly to the agent. No third-party spam.</p>
-      </CardContent>
-    </Card>
-  );
+  return <Card id="enquire" className="border-0 shadow-card scroll-mt-24"><CardContent className="p-5">
+    <form className="space-y-3" onSubmit={event => { event.preventDefault(); void submit(); }}>
+      <h2 className="font-semibold">Request a viewing</h2>
+      <div className="space-y-2"><Label htmlFor="viewing-name">Name</Label><Input id="viewing-name" autoComplete="name" required maxLength={199} disabled={busy} value={name} onChange={event => setName(event.target.value)}/></div>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <div className="space-y-2"><Label htmlFor="viewing-email">Email</Label><Input id="viewing-email" type="email" autoComplete="email" maxLength={199} disabled={busy} value={email} onChange={event => setEmail(event.target.value)}/></div>
+        <div className="space-y-2"><Label htmlFor="viewing-phone">Phone</Label><Input id="viewing-phone" type="tel" autoComplete="tel" maxLength={49} disabled={busy} value={phone} onChange={event => setPhone(event.target.value)}/></div>
+      </div>
+      <p className="text-xs text-muted-foreground">Provide at least one contact method.</p>
+      <div className="space-y-2"><Label htmlFor="viewing-message">Message</Label><Textarea id="viewing-message" rows={4} maxLength={4999} disabled={busy} value={message} onChange={event => setMessage(event.target.value)}/></div>
+      <Button type="submit" className="min-h-11 w-full" disabled={busy || !name.trim() || (!email.trim() && !phone.trim())}>{busy ? "Saving…" : "Send enquiry"}</Button>
+      <p className="text-xs text-muted-foreground">Your details are shared with the relevant listing recipient to respond to this request. This is not marketing consent or a confirmed viewing appointment.</p>
+    </form>
+  </CardContent></Card>;
 }
 
 function Shell({ children }: { children: React.ReactNode }) {
