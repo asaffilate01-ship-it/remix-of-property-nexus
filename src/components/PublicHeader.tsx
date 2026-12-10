@@ -47,7 +47,7 @@ const groups: Group[] = [
     label: "Company",
     items: [
       { to: "/about", label: "About Gabley", desc: "Our story and team", icon: Info },
-      { to: "/contact", label: "Contact us", desc: "Talk to sales or support", icon: Mail },
+      { to: "/contact", label: "Contact & partnerships", desc: "Agents, accountants, councils and professional partners", icon: Mail },
     ],
   },
 ];
