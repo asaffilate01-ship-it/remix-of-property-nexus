@@ -180,8 +180,8 @@ function BusinessPage() {
             <div className="mt-14 max-w-5xl mx-auto">
             <div className="text-center max-w-2xl mx-auto mb-8">
                 <Badge variant="outline" className="mb-3"><Sparkles className="h-3 w-3 mr-1.5" /> Optional add-ons</Badge>
-                <h3 className="font-display text-2xl md:text-3xl font-bold">Power up your branch plan</h3>
-                <p className="text-muted-foreground mt-3 text-sm">Enable any of these extras per branch from Settings → Billing. All pricing is per branch, per month.</p>
+                <h3 className="font-display text-2xl md:text-3xl font-bold">Discuss optional extensions</h3>
+                <p className="text-muted-foreground mt-3 text-sm">Indicative add-on proposals. Availability, provider onboarding and pricing must be confirmed before activation. No external delivery, publication or automated decisions are implied.</p>
               </div>
               <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 {ADDONS.map((a) => (
@@ -193,6 +193,7 @@ function BusinessPage() {
                       </div>
                       <div className="font-semibold mt-3">{a.name}</div>
                       <div className="text-sm text-muted-foreground mt-1.5">{a.desc}</div>
+                      <Link to="/contact" className="mt-3 inline-flex min-h-11 items-center text-sm font-medium underline">Discuss requirements</Link>
                     </CardContent>
                   </Card>
                 ))}
