@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { CONTACT_TOPICS, CONTACT_TOPIC_LABELS } from "./contact-topics";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import {validAreaBounds,validAreaPolygon,searchAreaContains} from "@/lib/search-area";
 import { joinSavedProperties,shortlistPageInfo,assertSavedPropertyAccount } from "@/lib/saved-property-review";
@@ -601,7 +602,7 @@ export const submitCallbackRequest = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
-const contactTopicSchema = z.enum(["demo", "migration", "pricing", "support", "press"]);
+const contactTopicSchema = z.enum(CONTACT_TOPICS);
 
 /** Server-owned intake for the public contact page. */
 export const submitContactEnquiry = createServerFn({ method: "POST" })
@@ -618,7 +619,7 @@ export const submitContactEnquiry = createServerFn({ method: "POST" })
     const { enforceRateLimit } = await import("./rate-limit.server");
     await enforceRateLimit("contact_enquiry", 3, 900, undefined, true);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const topic = data.topic.replace(/_/g, " ");
+    const topic = CONTACT_TOPIC_LABELS[data.topic];
     const context = [
       `Topic: ${topic}`,
       data.company ? `Company: ${data.company}` : null,
