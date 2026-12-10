@@ -1,3 +1,6 @@
+import { CONTACT_TOPICS, CONTACT_TOPIC_LABELS, PARTNER_PATHWAYS, isContactTopic } from "../src/lib/contact-topics.ts";
+import { normalizeUKPostcode, parseCouncilArea, propertyCheckLinks } from "../src/lib/council-area.ts";
+import { INTEGRATION_REGISTER } from "../src/lib/integration-register.ts";
 import { normalizeContactNumber, whatsappContactUrl, callbackMessage } from "../src/lib/contact-links.ts";
 import { DEMO_STATEMENT_ROWS, optionsForDemoRow, summarizeDemoReview, summarizeDemoStatement } from "../src/lib/demo-statement.ts";
 import test from "node:test";
@@ -749,4 +752,25 @@ test("public contact links use validated international numbers and encode WhatsA
   assert.equal(whatsappContactUrl("07700 900123", "Hello & thanks"), "https://wa.me/447700900123?text=Hello%20%26%20thanks");
   assert.equal(whatsappContactUrl("invalid"), null);
   assert.equal(callbackMessage("afternoon", "  Please call  "), "Callback requested\nPreferred time (UK): afternoon\nPlease call");
+});
+
+test("council lookup normalises complete UK postcodes and rejects partial or hostile input", () => {
+  assert.equal(normalizeUKPostcode(" sw1a2aa "), "SW1A 2AA");
+  assert.equal(normalizeUKPostcode("GIR 0AA"), "GIR 0AA");
+  for (const code of ["AL1", "SW1A", "SW1A 2AA/../x", "not a postcode", ""]) assert.equal(normalizeUKPostcode(code), null);
+});
+test("council result must match the requested postcode and a supported country", () => {
+  const payload = { status: 200, result: { postcode: "SW1A 2AA", admin_district: "Westminster", country: "England", admin_county: "(pseudo) England", codes: { admin_district: "E09000033" } } };
+  assert.deepEqual(parseCouncilArea(payload, "SW1A2AA"), { postcode: "SW1A 2AA", district: "Westminster", country: "England", districtCode: "E09000033", county: null });
+  assert.equal(parseCouncilArea(payload, "AL1 1AA"), null);
+  assert.equal(parseCouncilArea({ ...payload, status: 404 }, "SW1A 2AA"), null);
+  assert.equal(parseCouncilArea({ status: 200, result: { ...payload.result, country: "unknown" } }, "SW1A 2AA"), null);
+  assert.equal(propertyCheckLinks("Scotland").some(link => link.href.includes("planning.data")), false);
+  assert.equal(propertyCheckLinks("England").some(link => link.href.includes("planning.data")), true);
+});
+test("partner pathways have explicit validated enquiry categories and integration inventory does not claim live status", () => {
+  assert.equal(new Set(CONTACT_TOPICS).size, CONTACT_TOPICS.length);
+  for (const partner of PARTNER_PATHWAYS) { assert.equal(isContactTopic(partner.topic), true); assert.ok(CONTACT_TOPIC_LABELS[partner.topic]); }
+  assert.equal(isContactTopic("arbitrary"), false);
+  for (const item of INTEGRATION_REGISTER) { assert.ok(item.requirements); assert.notEqual(item.status, "Connected"); }
 });
