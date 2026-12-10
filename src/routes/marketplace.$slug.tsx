@@ -20,6 +20,7 @@ import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { ListingImage } from "@/components/ListingImage";
 import { PhoneReveal } from "@/components/PhoneReveal";
 import { normalizeContactNumber } from "@/lib/contact-links";
+import { PropertyAreaChecks } from "@/components/PropertyAreaChecks";
 import { GoogleListingsMap } from "@/components/GoogleListingsMap";
 import { useEffect } from "react";
 
@@ -229,7 +230,7 @@ function ListingDetail() {
           <EpcGraph rating={l.epc_rating} />
 
           <Tabs defaultValue="overview">
-            <TabsList>
+            <TabsList className="flex h-auto w-full flex-wrap justify-start gap-1 sm:w-auto">
               <TabsTrigger value="overview">Overview</TabsTrigger>
               <TabsTrigger value="features">Features</TabsTrigger>
               {(l.floorplan_url || l.tour_url) && <TabsTrigger value="tour">Floorplan & tour</TabsTrigger>}
@@ -283,8 +284,9 @@ function ListingDetail() {
               </TabsContent>
             )}
             {canEstimateMortgage && <TabsContent value="mortgage" className="pt-4"><MortgageEstimator price={Number(l.price ?? 0)} /></TabsContent>}
-            <TabsContent value="area" className="pt-4">
+            <TabsContent value="area" className="space-y-4 pt-4">
               <AreaMap lat={l.latitude} lng={l.longitude} postcode={l.postcode} />
+              <PropertyAreaChecks postcode={l.postcode} />
             </TabsContent>
             <TabsContent value="nearby" className="pt-4">
               <Nearby lat={l.latitude} lng={l.longitude} />
