@@ -11,6 +11,7 @@
  */
 import { createReadStream, statSync } from "node:fs";
 import { createClient } from "@supabase/supabase-js";
+import { isGableyProductionProject } from "../src/lib/gabley-project.ts";
 import { normalizeHmlrRecord, streamHmlrCsvRows, HMLR_ATTRIBUTION, type HmlrChange } from "../src/lib/hmlr-ingestion.ts";
 
 const args = process.argv.slice(2);
@@ -37,6 +38,9 @@ const url = process.env.SUPABASE_URL;
 const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
 if (!dryRun && (!url || !key)) {
   throw new Error("SUPABASE_URL and a server-only SUPABASE_SERVICE_ROLE_KEY are required.");
+}
+if (!dryRun && !isGableyProductionProject(url)) {
+  throw new Error("Confirmed import requires the approved Gabley hosted Supabase project.");
 }
 const supabase = !dryRun
   ? createClient(url!, key!, { auth: { persistSession: false, autoRefreshToken: false } })

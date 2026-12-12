@@ -1,3 +1,5 @@
+import { isGableyProductionProject } from "./gabley-project.ts";
+
 type Environment = Record<string, string | undefined>;
 
 export type PreflightResult = { errors: string[]; warnings: string[] };
@@ -60,7 +62,10 @@ export function validateProductionEnvironment(env: Environment): PreflightResult
     errors.push("SUPABASE_URL must be an HTTPS URL");
   if (env.VITE_SUPABASE_URL && !isHttpsUrl(env.VITE_SUPABASE_URL))
     errors.push("VITE_SUPABASE_URL must be an HTTPS URL");
-  if (env.SUPABASE_URL && env.VITE_SUPABASE_URL && env.SUPABASE_URL !== env.VITE_SUPABASE_URL) {
+  for (const key of ["SUPABASE_URL", "VITE_SUPABASE_URL"] as const) {
+    if (env[key] && !isGableyProductionProject(env[key])) errors.push(`${key} must use the approved Gabley production project`);
+  }
+  if (env.SUPABASE_URL && env.VITE_SUPABASE_URL && env.SUPABASE_URL.replace(/\/$/, "") !== env.VITE_SUPABASE_URL.replace(/\/$/, "")) {
     errors.push("SUPABASE_URL and VITE_SUPABASE_URL point to different projects");
   }
   if (
