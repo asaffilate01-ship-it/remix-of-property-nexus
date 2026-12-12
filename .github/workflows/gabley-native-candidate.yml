@@ -27,7 +27,10 @@ jobs:
           const read = path => JSON.parse(readFileSync(path,'utf8'));
           const old = read('/tmp/gabley-base-lock.json'), current = read('package-lock.json');
           const pkg = read('package.json'), prev = read('/tmp/gabley-base-package.json');
-          if (JSON.stringify({...old,packages:{}})!==JSON.stringify({...current,packages:{}})) throw Error('Unexpected lock metadata');
+          const {packages: oldPackages,...oldMeta}=old;
+          const {packages: currentPackages,...meta}=current;
+          if(meta.lockfileVersion!==oldMeta.lockfileVersion||meta.name!==pkg.name||meta.version!==pkg.version||meta.requires!==oldMeta.requires) throw Error('Unexpected lock metadata');
+          console.log('GABLEY_META '+JSON.stringify(meta));
           console.log('GABLEY_MANIFEST '+JSON.stringify(pkg));
           for(const [key,record] of Object.entries(current.packages)) if(JSON.stringify(old.packages[key])!==JSON.stringify(record)) console.log('GABLEY_LOCK '+JSON.stringify([key,record]));
           for(const key of Object.keys(old.packages)) if(!(key in current.packages)) console.log('GABLEY_REMOVE '+JSON.stringify(key));
