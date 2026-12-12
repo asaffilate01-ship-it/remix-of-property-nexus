@@ -27,10 +27,13 @@ const STATUS_OPTIONS: LeadStatus[] = ["new", "contacted", "qualified", "viewing_
 
 function LeadDetail() {
   const { id } = Route.useParams();
+  const { user, role } = Route.useRouteContext();
+  const account = user.id + ":" + role;
   const qc = useQueryClient();
 
-  const { data, isLoading } = useQuery({
-    queryKey: ["lead", id],
+  const { data, isLoading, isError, refetch } = useQuery({
+    queryKey: ["lead", account, id],
+    retry: false,
     queryFn: async () => {
       const { data, error } = await supabase
         .from("leads")
@@ -44,13 +47,14 @@ function LeadDetail() {
 
   const updateStatus = useMutation({
     mutationFn: async (status: LeadStatus) => {
-      const { error } = await supabase.from("leads").update({ status }).eq("id", id);
-      if (error) throw error;
+      if (!data) throw new Error("Lead unavailable");
+      const result = await supabase.from("leads").update({ status }).eq("id", id).eq("status", data.status).select("id,status").maybeSingle();
+      if (result.error || result.data?.id !== id || result.data.status !== status) throw new Error("Status update could not be confirmed.");
     },
     onSuccess: () => {
       toast.success("Status updated");
-      void qc.invalidateQueries({ queryKey: ["lead", id] });
-      void qc.invalidateQueries({ queryKey: ["leads"] });
+      void qc.invalidateQueries({ queryKey: ["lead", account, id] });
+      void qc.invalidateQueries({ queryKey: ["leads", account] });
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -58,6 +62,7 @@ function LeadDetail() {
   if (isLoading) {
     return <div className="text-sm text-muted-foreground">Loading lead…</div>;
   }
+  if (isError) return <div role="alert" className="space-y-3 p-4"><BackLink/><p>Unable to load the authorised lead.</p><Button onClick={() => void refetch()}>Retry</Button></div>;
   if (!data) {
     return (
       <div className="space-y-4">
@@ -81,7 +86,7 @@ function LeadDetail() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Select value={data.status} onValueChange={(v) => updateStatus.mutate(v as LeadStatus)}>
+          <Select value={data.status} disabled={updateStatus.isPending} onValueChange={(v) => { if (STATUS_OPTIONS.some(s => s === v)) updateStatus.mutate(v as LeadStatus); }}>
             <SelectTrigger className="w-44 h-9"><SelectValue /></SelectTrigger>
             <SelectContent>
               {STATUS_OPTIONS.map((s) => (

@@ -189,7 +189,7 @@ function AgencyPage() {
           <Card className="border-0 shadow-card">
             <CardContent className="p-5">
               <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-3">Get in touch</div>
-              <PhoneReveal phone={a.phone} email={a.email} whatsapp={a.phone} agencyName={a.name} context={`Enquiry via ${a.name}'s Gabley page.`} />
+              <PhoneReveal phone={a.phone} email={a.email} whatsapp={a.phone} agencyName={a.name} callbackTarget={{ kind: "agency", slug: a.slug }} context={`Enquiry via ${a.name}'s Gabley page.`} />
             </CardContent>
           </Card>
           <Card className="border-0 shadow-card">

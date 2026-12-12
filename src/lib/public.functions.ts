@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { CONTACT_TOPICS, CONTACT_TOPIC_LABELS } from "./contact-topics";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import {validAreaBounds,validAreaPolygon,searchAreaContains} from "@/lib/search-area";
 import { joinSavedProperties,shortlistPageInfo,assertSavedPropertyAccount } from "@/lib/saved-property-review";
@@ -538,28 +539,73 @@ export const fetchAgency = createServerFn({ method: "GET" })
 export const submitLead = createServerFn({ method: "POST" })
   .validator(z.object({
     listing_id: z.string().uuid(),
-    name: z.string().min(1).max(199),
-    email: z.string().email().max(199).optional(),
-    phone: z.string().max(49).optional(),
-    message: z.string().max(4999).optional(),
+    name: z.string().trim().min(1).max(199),
+    email: z.string().trim().email().max(199).optional(),
+    phone: z.string().trim().max(49).optional(),
+    message: z.string().trim().max(4999).optional(),
   }).refine((value) => value.email || value.phone, {
     message: "Provide an email address or phone number",
   }))
   .handler(async ({ data }) => {
     const { enforceRateLimit } = await import("./rate-limit.server");
     await enforceRateLimit("submit_lead", 5, 600, undefined, true);
+    const { normalizeContactNumber } = await import("./contact-links");
+    const phone = data.phone ? normalizeContactNumber(data.phone) : null;
+    if (data.phone && !phone) throw new Error("Enter a valid UK or international telephone number.");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const listing = await getPublicListingRecipient(supabaseAdmin, data.listing_id);
     const { error } = await supabaseAdmin.from("leads").insert({
-      ...data,
-      agency_id: listing.agency_id,
-      owner_id: listing.owner_id,
+      listing_id: data.listing_id, name: data.name, email: data.email?.toLowerCase() ?? null,
+      phone, message: data.message ?? null, source: "marketplace",
+      agency_id: listing.agency_id, owner_id: listing.owner_id, branch_id: listing.branch_id,
     });
-    if (error) throw new Error(error.message);
+    if (error) throw new Error("Could not save your enquiry. Please try again.");
     return { ok: true };
   });
 
-const contactTopicSchema = z.enum(["demo", "migration", "pricing", "support", "press"]);
+/** Resolve the public recipient on the server; never trust an agency/owner ID from the caller. */
+export const submitCallbackRequest = createServerFn({ method: "POST" })
+  .validator(z.object({
+    target: z.discriminatedUnion("kind", [
+      z.object({ kind: z.literal("listing"), listingId: z.string().uuid() }),
+      z.object({ kind: z.literal("agency"), slug: z.string().trim().min(1).max(200) }),
+    ]),
+    name: z.string().trim().min(1).max(199),
+    phone: z.string().trim().max(49),
+    time: z.enum(["morning", "afternoon", "evening"]),
+    message: z.string().trim().max(4000).default(""),
+  }))
+  .handler(async ({ data }) => {
+    const { enforceRateLimit } = await import("./rate-limit.server");
+    await enforceRateLimit("submit_lead", 5, 600, undefined, true);
+    const { normalizeContactNumber, callbackMessage } = await import("./contact-links");
+    const phone = normalizeContactNumber(data.phone);
+    if (!phone) throw new Error("Enter a valid UK or international telephone number.");
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    let recipient: { agency_id: string | null; owner_id?: string; listing_id?: string; branch_id?: string | null };
+    if (data.target.kind === "listing") {
+      const listing = await getPublicListingRecipient(supabaseAdmin, data.target.listingId);
+      recipient = { ...listing, listing_id: data.target.listingId };
+      if (listing.agency_id) {
+        const { data: agency, error } = await supabaseAdmin.from("agencies")
+          .select("id").eq("id", listing.agency_id).eq("is_published", true).maybeSingle();
+        if (error || !agency) throw new Error("This agency is not available for callbacks.");
+      }
+    } else {
+      const { data: agency, error } = await supabaseAdmin.from("agencies")
+        .select("id").eq("slug", data.target.slug).eq("is_published", true).maybeSingle();
+      if (error || !agency) throw new Error("This agency is not available for callbacks.");
+      recipient = { agency_id: agency.id };
+    }
+    const { error } = await supabaseAdmin.from("leads").insert({
+      ...recipient, name: data.name, phone, source: "callback",
+      message: callbackMessage(data.time, data.message),
+    });
+    if (error) throw new Error("We could not save your callback request. Please try again.");
+    return { ok: true };
+  });
+
+const contactTopicSchema = z.enum(CONTACT_TOPICS);
 
 /** Server-owned intake for the public contact page. */
 export const submitContactEnquiry = createServerFn({ method: "POST" })
@@ -576,7 +622,7 @@ export const submitContactEnquiry = createServerFn({ method: "POST" })
     const { enforceRateLimit } = await import("./rate-limit.server");
     await enforceRateLimit("contact_enquiry", 3, 900, undefined, true);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const topic = data.topic.replace(/_/g, " ");
+    const topic = CONTACT_TOPIC_LABELS[data.topic];
     const context = [
       `Topic: ${topic}`,
       data.company ? `Company: ${data.company}` : null,
@@ -661,9 +707,9 @@ export const submitOffer = createServerFn({ method: "POST" })
 async function getPublicListingRecipient(
   supabaseAdmin: any,
   listingId: string,
-): Promise<{ owner_id: string; agency_id: string | null }> {
+): Promise<{ owner_id: string; agency_id: string | null; branch_id: string | null }> {
   const { data, error } = await supabaseAdmin.from("listings")
-    .select("owner_id, agency_id")
+    .select("owner_id, agency_id, branch_id")
     .eq("id", listingId)
     .eq("marketplace_publish", true)
     .in("status", ["published", "under_offer", "let_agreed"])

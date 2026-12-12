@@ -44,7 +44,7 @@ function passingFetch(input: string | URL | Request): Promise<Response> {
       headers: { ...commonHeaders, location: "/auth?next=%2Fdashboard" },
     }),
   };
-  if(["/marketplace","/auth","/business","/for-landlords","/for-agents","/property-for-sale","/property-to-rent"].includes(url.pathname))return Promise.resolve(new Response("<!doctype html><title>Gabley</title>",{headers:htmlHeaders}));
+  if(["/marketplace","/auth","/business","/for-landlords","/for-agents","/property-for-sale","/property-to-rent","/contact"].includes(url.pathname))return Promise.resolve(new Response("<!doctype html><title>Gabley</title>",{headers:htmlHeaders}));
   if(["/home","/unlock"].includes(url.pathname))return Promise.resolve(new Response(null,{status:302,headers:{...commonHeaders,location:"/"}}));
   return Promise.resolve(responses[url.pathname] ?? new Response("not found", { status: 404 }));
 }
@@ -60,7 +60,7 @@ describe("production deployment smoke test", () => {
     assert.deepEqual(result.checks, [
       "release health",
       "HTML security and cache policy",
-      ...["/marketplace","/auth","/business","/for-landlords","/for-agents","/property-for-sale","/property-to-rent"].map(path=>"public access "+path),
+      ...["/marketplace","/auth","/business","/for-landlords","/for-agents","/property-for-sale","/property-to-rent","/contact"].map(path=>"public access "+path),
       "canonical redirect /home",
       "canonical redirect /unlock",
       "robots discovery",

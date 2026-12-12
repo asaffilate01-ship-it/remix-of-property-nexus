@@ -35,6 +35,18 @@ describe("transactional email rendering", () => {
     assert.match(email.html, /https:\/\/app\.gabley\.example\//);
   });
 
+  test("rejects slash-backslash and control-character email destinations", () => {
+    for (const signing_path of ["/\\evil.example/phish", "/\t/evil.example/phish", "//evil.example/phish"]) {
+      const email = renderOutboxEmail({
+        id: "outbox-4", recipient_email: "signer@example.com",
+        subject: null, html: null, template_name: "signature-request",
+        template_data: { signing_path },
+      }, "https://app.gabley.example");
+      assert.doesNotMatch(email.html, /evil\.example/);
+      assert.match(email.html, /https:\/\/app\.gabley\.example\//);
+    }
+  });
+
   test("escapes generic automation content instead of trusting stored HTML", () => {
     const email = renderOutboxEmail({
       id: "outbox-3",

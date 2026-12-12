@@ -49,6 +49,7 @@ export function PublicFooter() {
             <li><Link to="/for-landlords" className="hover:text-foreground">For landlords</Link></li>
             <li><Link to="/for-agents" className="hover:text-foreground">For agents</Link></li>
             <li><Link to="/pricing" className="hover:text-foreground">Pricing</Link></li>
+            <li><Link to="/contact" className="hover:text-foreground">Professional partnerships</Link></li>
             <li><Link to="/modules/$slug" params={{ slug: "sales" }} className="hover:text-foreground">Sales</Link></li>
             <li><Link to="/modules/$slug" params={{ slug: "lettings" }} className="hover:text-foreground">Lettings</Link></li>
             <li><Link to="/modules/$slug" params={{ slug: "hmo" }} className="hover:text-foreground">HMO</Link></li>
