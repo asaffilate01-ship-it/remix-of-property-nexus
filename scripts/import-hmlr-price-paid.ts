@@ -50,7 +50,7 @@ const tomorrow=new Date(Date.now()+86400000).toISOString().slice(0,10);
 if(release<"1995-01-01"||release>tomorrow) throw new Error("Invalid official release date");
 if(!statSync(file).isFile()) throw new Error("Import source must be a regular file");
 
-const source=createReadStream(file,{highWaterMark:128*1024});
+let source:ReturnType<typeof createReadStream>|undefined;
 let folder:string|undefined;
 let applied=0,ignored=0;
 try {
@@ -61,6 +61,7 @@ try {
   const spool=spoolPath?await open(spoolPath,"ax",0o600):null;
   let summary:Awaited<ReturnType<typeof prepareHmlrImport>>;
   try {
+    source=createReadStream(file,{highWaterMark:128*1024});
     summary=await prepareHmlrImport(source,release,maxRows,async batch=>{
       if(spool) await spool.appendFile(JSON.stringify(batch)+"\n","utf8");
     });
@@ -87,4 +88,4 @@ try {
 } catch(error) {
   console.error(JSON.stringify({success:false,dryRun,release,confirmedApplied:applied,confirmedIgnored:ignored,message:"Import not confirmed complete. A database batch error may leave earlier accepted batches; reconcile before rerunning."}));
   throw error;
-} finally {source.destroy();if(folder) await rm(folder,{recursive:true,force:true});}
+} finally {source?.destroy();if(folder) await rm(folder,{recursive:true,force:true});}
