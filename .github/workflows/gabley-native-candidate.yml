@@ -1,0 +1,46 @@
+name: Gabley isolated Capacitor candidate
+on:
+  push:
+    branches: [candidate/gabley-capacitor-8-7-1-20261212]
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Generate exact compatible native package candidate
+        run: |
+          cp package-lock.json /tmp/gabley-base-lock.json
+          cp package.json /tmp/gabley-base-package.json
+          npm install --package-lock-only --ignore-scripts --save-exact @capacitor/core@8.7.1
+          npm install --package-lock-only --ignore-scripts --save-dev --save-exact @capacitor/cli@8.7.1 @capacitor/android@8.7.1 @capacitor/ios@8.7.1
+          node --experimental-strip-types scripts/verify-lockfile.ts
+          node --input-type=module <<'NODE'
+          import { readFileSync } from 'node:fs';
+          const read = path => JSON.parse(readFileSync(path,'utf8'));
+          const old = read('/tmp/gabley-base-lock.json'), current = read('package-lock.json');
+          const pkg = read('package.json'), prev = read('/tmp/gabley-base-package.json');
+          if (JSON.stringify({...old,packages:{}})!==JSON.stringify({...current,packages:{}})) throw Error('Unexpected lock metadata');
+          console.log('GABLEY_MANIFEST '+JSON.stringify(pkg));
+          for(const [key,record] of Object.entries(current.packages)) if(JSON.stringify(old.packages[key])!==JSON.stringify(record)) console.log('GABLEY_LOCK '+JSON.stringify([key,record]));
+          for(const key of Object.keys(old.packages)) if(!(key in current.packages)) console.log('GABLEY_REMOVE '+JSON.stringify(key));
+          for(const kind of ['dependencies','devDependencies']) for(const [key,v] of Object.entries(pkg[kind])) if(v!==prev[kind][key]&&!['@capacitor/core','@capacitor/cli','@capacitor/android','@capacitor/ios'].includes(key)) throw Error('Unexpected direct upgrade');
+          NODE
+      - name: Validate installation and native CLI
+        run: |
+          npm ci --ignore-scripts
+          npx --no-install cap --version
+          npm run typecheck
+          npm audit --omit=dev --audit-level=high
+      - name: Record complete audit
+        if: always()
+        run: |
+          npm audit --json > /tmp/gabley-audit.json || true
+          node -e 'const r=require("/tmp/gabley-audit.json");if(!r.vulnerabilities)throw Error("Missing inventory");console.log("GABLEY_AUDIT "+JSON.stringify(Object.fromEntries(Object.entries(r.vulnerabilities).map(([k,v])=>[k,v.severity]))));'
