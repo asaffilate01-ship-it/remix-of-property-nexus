@@ -1,5 +1,6 @@
 import Stripe from "stripe";
 import { timingSafeEqual } from "node:crypto";
+import { readBoundedRequest } from "./bounded-request.server.ts";
 
 const getEnv = (key: string): string => {
   const value = process.env[key];
@@ -71,7 +72,8 @@ export function getStripeErrorMessage(error: unknown): string {
 
 export async function verifyWebhook(req: Request, env: StripeEnv): Promise<Stripe.Event> {
   const signature = req.headers.get("stripe-signature");
-  const body = await req.text();
+  if (!signature || signature.length > 8192) throw new Error("Missing or invalid signature");
+  const body = await readBoundedRequest(req, 1024 * 1024);
   const secret =
     env === "sandbox"
       ? getEnv("PAYMENTS_SANDBOX_WEBHOOK_SECRET")

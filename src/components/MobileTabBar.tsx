@@ -5,10 +5,11 @@ import { useLocale } from "@/hooks/useLocale";
 import { useUserRole } from "@/hooks/useUserRole";
 import { translateUi } from "@/lib/locale";
 import { mobileTabsForRole } from "@/lib/navigation";
+import { tapFeedback } from "@/lib/native";
 
 export function MobileTabBar() {
   const path = useRouterState({ select: (state) => state.location.pathname });
-  const { setOpenMobile } = useSidebar();
+  const { setOpenMobile, openMobile } = useSidebar();
   const { role, loading } = useUserRole();
   const { locale } = useLocale();
   const tabs = mobileTabsForRole(role);
@@ -30,6 +31,7 @@ export function MobileTabBar() {
               <Link
                 to={tab.to as never}
                 aria-current={active ? "page" : undefined}
+                onClick={() => { if (!active) void tapFeedback(); }}
                 className={`relative flex min-h-11 flex-col items-center justify-center gap-1 text-[11px] font-medium transition-colors focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary ${
                   active ? "text-primary" : "text-muted-foreground hover:text-foreground"
                 }`}
@@ -51,7 +53,8 @@ export function MobileTabBar() {
         <li className="contents">
           <button
             type="button"
-            onClick={() => setOpenMobile(true)}
+            onClick={() => { void tapFeedback(); setOpenMobile(true); }}
+            aria-expanded={openMobile}
             className="flex min-h-11 flex-col items-center justify-center gap-1 text-[11px] font-medium text-muted-foreground hover:text-foreground focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
             aria-label="Open full navigation menu"
             aria-haspopup="dialog"

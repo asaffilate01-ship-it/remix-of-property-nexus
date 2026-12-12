@@ -374,14 +374,14 @@ const MOBILE: Partial<Record<AppRole, NavigationItem[]>> = {
   ],
   agent: [
     { to: "/dashboard", label: "Home", icon: LayoutDashboard },
-    { to: "/leads", label: "Leads", icon: Inbox },
-    { to: "/listings", label: "Listings", icon: Building2 },
+    { to: "/properties", label: "Properties", icon: Building2 },
     { to: "/viewings", label: "Diary", icon: CalendarDays },
+    { to: "/inbox", label: "Messages", icon: Inbox },
   ],
   landlord: [
     { to: "/portal/landlord", label: "Home", icon: LayoutDashboard },
-    { to: "/properties", label: "Properties", icon: Building2 },
-    { to: "/tenancies", label: "Tenancies", icon: Users },
+    { to: "/properties", label: "Portfolio", icon: Building2 },
+    { to: "/statements", label: "Finance", icon: Receipt },
     { to: "/work-orders", label: "Repairs", icon: Wrench },
   ],
   tenant: [
@@ -393,13 +393,13 @@ const MOBILE: Partial<Record<AppRole, NavigationItem[]>> = {
   contractor: [
     { to: "/dashboard", label: "Home", icon: LayoutDashboard },
     { to: "/work-orders", label: "Jobs", icon: Wrench },
-    { to: "/contractor-marketplace", label: "Bid", icon: Hammer },
-    { to: "/evidence", label: "Evidence", icon: Camera },
+    { to: "/evidence", label: "Capture", icon: Camera },
+    { to: "/inbox", label: "Messages", icon: Inbox },
   ],
   buyer: [
     { to: "/dashboard", label: "Home", icon: LayoutDashboard },
     { to: "/marketplace", label: "Browse", icon: Search },
-    { to: "/saved-searches", label: "Saved", icon: Heart },
+    { to: "/saved-properties", label: "Saved", icon: Heart },
     { to: "/vendor-portal", label: "Progress", icon: Gavel },
   ],
   conveyancer: [

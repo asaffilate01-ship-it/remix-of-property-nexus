@@ -15,3 +15,9 @@ Scope: P0/P1 foundation, builds on PR #51. No live DB/provider changes.
 - PRs #52/#53 propose broad major dependency updates; isolate compatible upgrades and verify lockfile/registry, native CLI, full regression, production build and both audits.
 - Gabley project klroruhutndtvxsapvcb is not available through the connected Supabase account. No live RLS, storage, migrations, payments, partner consent or provider acceptance verified. Do not use DISHBEE as a substitute.
 - Verify deployment origin/SHA, device/browser journeys and signed app packaging. No live AI or partner transfer performed.
+
+## Reconciled follow-up
+- Reconcile reviewed Craftvaro reference PR #54 into #51 without replacing the expanded test command or project protection. Reference-only, no receiving-system activation.
+- Refine role-specific mobile tabs, add native haptic feedback and dispose asynchronous hardware-back listeners correctly. Keep full menu and route authorization. Signed builds and real-device tests remain outstanding.
+- Expand searchable provider inventory and optional service enquiry catalogue; distinguish proposed, review-only and configured foundations from real delivery.
+- Bound Stripe webhook request bytes and signature size before verification; no live payment changes.
