@@ -70,7 +70,7 @@ export function normalizeHmlrRecord(fields: readonly string[]): HmlrChange | nul
 export async function* streamHmlrCsvRows(
   chunks: AsyncIterable<string | Uint8Array>,
 ): AsyncGenerator<string[]> {
-  const decoder = new TextDecoder();
+  const decoder = new TextDecoder("utf-8", { fatal: true });
   let state: "start" | "bare" | "quoted" | "after-quote" = "start";
   let fields: string[] = [];
   let value = "";
@@ -148,4 +148,35 @@ export async function* streamHmlrCsvRows(
   }
   if (state === "quoted") throw new Error("Unterminated quoted HMLR CSV field");
   if (value || fields.length > 0 || state === "after-quote") yield* finishRow();
+}
+
+/** Validate the full source before any database writes. Stage only into a private local spool. */
+export async function prepareHmlrImport(
+  chunks:AsyncIterable<string|Uint8Array>, release:string, maxRows:number,
+  stage:(batch:HmlrChange[])=>Promise<void>,
+) {
+  if(!validDay(release)||release<"1995-01-01"||!Number.isSafeInteger(maxRows)||maxRows<1||maxRows>50_000_000) throw new Error("Invalid import bounds");
+  const latest=new Date(Date.parse(release+"T12:00:00Z")+86400000).toISOString().slice(0,10);
+  let read=0,invalid=0,deletions=0;
+  let pending:HmlrChange[]=[];
+  for await(const record of streamHmlrCsvRows(chunks)) {
+    if(++read>maxRows) throw new Error("Exceeded configured maximum row count");
+    const change=normalizeHmlrRecord(record);
+    if(!change || (change.record_status!=="D"&&(!change.sold_at||change.sold_at<"1995-01-01"||change.sold_at>latest))) {
+      invalid++;continue;
+    }
+    if(change.record_status==="D") deletions++;
+    pending.push(change);
+    if(pending.length===300){await stage(pending);pending=[];}
+  }
+  if(read===0 || read===invalid || invalid/read>0.15) throw new Error("Source quality review needed: empty, no valid records or >15% invalid rows.");
+  if(pending.length) await stage(pending);
+  return {read,invalid,valid:read-invalid,deletions};
+}
+
+export function validateHmlrBatchReceipt(value:unknown, expected:number) {
+  const first=Array.isArray(value)&&value.length===1?value[0]:null;
+  if(!first||typeof first!=="object"||!Number.isSafeInteger(first.applied)||!Number.isSafeInteger(first.ignored)||
+    first.applied<0||first.ignored<0||first.applied+first.ignored!==expected) throw new Error("Price Paid batch receipt could not be verified");
+  return {applied:Number(first.applied),ignored:Number(first.ignored)};
 }
