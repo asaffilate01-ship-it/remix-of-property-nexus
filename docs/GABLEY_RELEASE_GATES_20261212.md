@@ -21,3 +21,8 @@ Scope: P0/P1 foundation, builds on PR #51. No live DB/provider changes.
 - Refine role-specific mobile tabs, add native haptic feedback and dispose asynchronous hardware-back listeners correctly. Keep full menu and route authorization. Signed builds and real-device tests remain outstanding.
 - Expand searchable provider inventory and optional service enquiry catalogue; distinguish proposed, review-only and configured foundations from real delivery.
 - Bound Stripe webhook request bytes and signature size before verification; no live payment changes.
+
+## Native security candidate — 12 December
+- Upstream Capacitor 8.7.1 fixes the CLI's tar requirement and includes the 8.7.0 native bridge security fix. Pinned core, CLI, Android and iOS together at 8.7.1, without adopting the incompatible grouped major upgrades.
+- Registry-generated lockfile records from isolated runner job 150722061873 were installation-tested (`npm ci --ignore-scripts`, Capacitor CLI reported 8.7.1). That isolated run failed because it typechecked before regenerating the stale route tree; normal Quality CI builds before typecheck and must pass on the actual commit. Candidate audit had no high/critical findings, four moderate PWA-related findings remain.
+- No temporary candidate workflow is included in this PR. No native packaging or device verification has been performed.
