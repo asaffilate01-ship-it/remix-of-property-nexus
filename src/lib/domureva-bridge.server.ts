@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from "node:crypto";
+import { resolveDomurevaGrant, matchesDomurevaGrant } from "./partner-grant.server.ts";
 import { z } from "zod";
 
 const assessmentSchema=z.object({
@@ -24,19 +24,12 @@ const assessmentSchema=z.object({
  }).strict(),
 }).strict();
 
-function authorised(request:Request){
- const expected=process.env.DOMUREVA_SYNC_SECRET?.trim();
- const header=request.headers.get("authorization")??"";
- if(!expected||expected.length<32||!header.startsWith("Bearer "))return false;
- const actual=header.slice(7);
- const a=createHash("sha256").update(actual).digest(),b=createHash("sha256").update(expected).digest();
- return a.length===b.length&&timingSafeEqual(a,b);
-}
 const reply=(body:unknown,status=200)=>Response.json(body,{status,headers:{"cache-control":"no-store","x-content-type-options":"nosniff"}});
 
 export async function serveDomurevaBridge(request:Request){
  try{
-  if(!authorised(request))return reply({error:"Invalid DOMUREVA credential"},401);
+  const grant=resolveDomurevaGrant(request.headers.get("authorization"),process.env.DOMUREVA_SYNC_GRANTS);
+  if(!grant)return reply({error:"Invalid DOMUREVA credential"},401);
   const declaredLength=Number(request.headers.get("content-length")??0);
   if(declaredLength>131072)return reply({error:"Payload too large"},413);
   const reader=request.body?.getReader();
@@ -54,14 +47,16 @@ export async function serveDomurevaBridge(request:Request){
   }catch{return reply({error:"Invalid request body"},400);}
   finally{reader.releaseLock();}
   const input=assessmentSchema.parse(JSON.parse(raw));
+  if(!matchesDomurevaGrant(grant,input))return reply({error:"Assessment outside approved scope"},403);
   const checkedAt=Date.parse(input.checkedAt);
   if(checkedAt>Date.now()+300000||input.assessment.schemes.some(s=>Date.parse(s.sourceCheckedAt)>checkedAt+300000))return reply({error:"Invalid assessment timestamps"},422);
   const {supabaseAdmin}=await import("@/integrations/supabase/client.server");
   const db=supabaseAdmin as any;
-  const current=await db.from("deal_opportunities").select("id,agency_id,analysis,updated_at")
+  const current=await db.from("deal_opportunities").select("id,agency_id,analysis,updated_at,domureva_case_ref")
    .eq("id",input.opportunityId).eq("agency_id",input.agencyId).maybeSingle();
   if(current.error)return reply({error:"Unable to verify opportunity"},503);
   if(!current.data)return reply({error:"Opportunity not found"},404);
+  if(current.data.domureva_case_ref && current.data.domureva_case_ref!==input.domurevaCaseRef)return reply({error:"Existing case binding differs"},409);
   const previous=current.data.analysis?.domureva;
   if(previous?.checkedAt&&Date.parse(previous.checkedAt)>=checkedAt)return reply({error:"Assessment is not newer than current evidence"},409);
   const analysis={

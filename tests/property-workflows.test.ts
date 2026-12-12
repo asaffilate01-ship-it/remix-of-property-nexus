@@ -539,7 +539,8 @@ test("maintenance quotation comparison distinguishes missing costs from explicit
   assert.throws(()=>reviewQuoteDraft({...draft,labour:"99999999.99"},today),/cost/);
 });
 test("explicit AI provider routing never falls back across vendors or accepts arbitrary endpoints",async()=>{
-  const legacy=resolveAiProvider({LOVABLE_API_KEY:"fixture"},"search");
+  assert.equal(resolveAiProvider({LOVABLE_API_KEY:"fixture"},"search"),null);
+  const legacy=resolveAiProvider({GABLEY_AI_PROVIDER:"lovable",LOVABLE_API_KEY:"fixture"},"search");
   assert.equal(legacy?.model,"google/gemini-2.5-flash");
   assert.equal(resolveAiProvider({GABLEY_AI_PROVIDER:"disabled",LOVABLE_API_KEY:"fixture"},"search"),null);
   assert.equal(resolveAiProvider({GABLEY_AI_PROVIDER:"gemini",LOVABLE_API_KEY:"fixture"},"copy"),null);

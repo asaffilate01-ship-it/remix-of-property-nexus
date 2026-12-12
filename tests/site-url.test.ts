@@ -15,3 +15,9 @@ test("rejects insecure, credentialed, and malformed canonical URLs", () => {
 test("keeps canonical paths on the configured origin", () => {
   assert.equal(siteUrl("//evil.example/path"), "https://gabley.co.uk/evil.example/path");
 });
+
+test("rejects alternate slash and control characters in canonical paths", () => {
+  for (const path of ["/\\evil.example", "/\t/evil.example", "\\evil.example"]) {
+    assert.equal(siteUrl(path), "https://gabley.co.uk/");
+  }
+});
