@@ -23,7 +23,8 @@
     "test:sources": "node --experimental-strip-types --test tests/deal-market-sources.test.ts",
     "hmlr:import": "node --experimental-strip-types scripts/import-hmlr-price-paid.ts",
     "typecheck": "tsc --noEmit",
-    "check": "npm run test:property && npm run test:tenant && npm run test:owner && npm run test:deal && npm run test:sources && npm run test:migrations && npm run build && npm run typecheck && npm run test:access"
+    "check": "npm run test:migrations && npm run build && npm run typecheck && npm run test:all",
+    "test:all": "node --experimental-strip-types --test tests/*.test.ts"
   },
   "dependencies": {
     "@capacitor/app": "^8.1.1",
