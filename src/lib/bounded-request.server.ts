@@ -1,5 +1,5 @@
 /** Read a request with an enforced byte cap before allocating the full body. */
-export async function readBoundedRequest(request: Request, maxBytes: number): Promise<string> {
+export async function readBoundedRequest(request: Request | Response, maxBytes: number): Promise<string> {
   const declared = request.headers.get("content-length");
   if (declared !== null && (!/^\d+$/.test(declared) || Number(declared) > maxBytes)) throw new Error("Webhook body too large or invalid");
   const reader = request.body?.getReader();

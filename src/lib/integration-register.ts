@@ -8,7 +8,7 @@ export const INTEGRATION_REGISTER = [
   { title: "Accounting & open banking", status: "Not verified", requirements: "Authorised OAuth provider, client consent, read-only scope, reconciliation and export checks; no automatic money movement." },
   { title: "Referencing & signatures", status: "Provider settings available", requirements: "Contract, sandbox credentials, signed events, isolated agency mapping, real provider result validation." },
   { title: "DOMUREVA", status: "Scoped receiving foundation", requirements: "Reviewed per-record grant, matching case reference, sender credential selection, audit and live acceptance." },
-  { title: "Omniqora", status: "Server configuration foundation", requirements: "Tenant binding, reviewed request, approved model and data scopes, signed acknowledgement and acceptance evidence." },
+  { title: "Omniqora", status: "Reviewed, disabled-by-default connector", requirements: "Approved per-agency service grants, exact origin, confirmed data categories, scoped receipt lookup and receiving-system acceptance." },
   { title: "Craftvaro", status: "Reviewed reference preparation", requirements: "Use the work-order reference preview. Receiving-system intake, permission mapping, idempotent job creation and evidence return are not activated." },
   { title: "Gabley Retrofit", status: "Proposed connector", requirements: "Property identity, consented energy-improvement brief, quote approval, evidence return and verification." },
   { title: "Dokuvera", status: "Proposed connector", requirements: "Scoped private document references, revision approval, signed callbacks and revocation." },
