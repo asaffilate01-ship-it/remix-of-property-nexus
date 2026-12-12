@@ -12,7 +12,7 @@ const defaults:Record<AiTask,string> = {
 
 /** Explicit server-only routing. Never send data or credentials to a fallback provider. */
 export function resolveAiProvider(env:Environment,task:AiTask):Provider|null {
-  const selected=env.GABLEY_AI_PROVIDER?.trim()||"lovable";
+  const selected=env.GABLEY_AI_PROVIDER?.trim()||"disabled";
   if(selected==="disabled")return null;
   if(selected==="lovable"){
     const key=env.LOVABLE_API_KEY?.trim();

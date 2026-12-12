@@ -5,12 +5,12 @@ import { describe, test } from "node:test";
 import { validateProductionEnvironment } from "../src/lib/preflight.ts";
 
 const valid = {
-  VITE_SUPABASE_URL: "https://project.supabase.co",
+  VITE_SUPABASE_URL: "https://klroruhutndtvxsapvcb.supabase.co",
   VITE_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_real",
   VITE_LOVABLE_CONNECTOR_GOOGLE_MAPS_BROWSER_KEY: "AIza-browser-real",
   VITE_PAYMENTS_CLIENT_TOKEN: "pk_live_real",
   SUPABASE_PUBLISHABLE_KEY: "sb_publishable_real",
-  SUPABASE_URL: "https://project.supabase.co",
+  SUPABASE_URL: "https://klroruhutndtvxsapvcb.supabase.co",
   SUPABASE_SERVICE_ROLE_KEY: "sb_secret_real",
   APP_URL: "https://app.gabley.co.uk",
   VITE_SITE_URL: "https://app.gabley.co.uk",
@@ -82,6 +82,16 @@ describe("production preflight", () => {
 
     assert.ok(result.errors.some((error) => error.startsWith("SUPABASE_SERVICE_ROLE_KEY")));
     assert.ok(result.errors.some((error) => error.startsWith("STRIPE_LIVE_API_KEY")));
+  });
+
+  test("rejects a matching pair of foreign project URLs", () => {
+    const result = validateProductionEnvironment({
+      ...valid,
+      SUPABASE_URL: "https://other.supabase.co",
+      VITE_SUPABASE_URL: "https://other.supabase.co",
+    });
+    assert.ok(result.errors.includes("SUPABASE_URL must use the approved Gabley production project"));
+    assert.ok(result.errors.includes("VITE_SUPABASE_URL must use the approved Gabley production project"));
   });
 
   test("documents every required release variable in the environment template", () => {

@@ -12,6 +12,8 @@ describe("release evidence automation", () => {
     };
 
     assert.match(packageJson.scripts["smoke:production"], /smoke-production\.ts/);
+    assert.match(packageJson.scripts["test:all"], /--test tests\/\*\.test\.ts/);
+    assert.match(packageJson.scripts.check, /npm run test:all/);
   });
 
   test("requires an explicit production origin and release for manual smoke runs", () => {
@@ -32,8 +34,8 @@ describe("release evidence automation", () => {
     const workflow = readFileSync(resolve(projectRoot, ".github/workflows/quality.yml"), "utf8");
 
     assert.match(workflow, /npm sbom --sbom-format cyclonedx/);
-    assert.match(workflow, /actions\/checkout@v6/);
-    assert.match(workflow, /actions\/setup-node@v6/);
+    assert.match(workflow, /actions\/checkout@v7/);
+    assert.match(workflow, /actions\/setup-node@v7/);
     assert.match(workflow, /actions\/upload-artifact@v7/);
     assert.match(workflow, /retention-days: 30/);
   });

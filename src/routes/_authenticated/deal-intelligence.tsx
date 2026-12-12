@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { dealEconomics } from "@/lib/deal-economics";
 import {
   BrainCircuit,
   Building2,
@@ -42,6 +43,7 @@ import {
   refreshOpportunityMatches,
   setDealCommercialReadiness,
   startDealIntelligence,
+  getDealIntelligenceRun,
 } from "@/lib/deal-intelligence.functions";
 
 export const Route = createFileRoute("/_authenticated/deal-intelligence")({
@@ -51,6 +53,7 @@ export const Route = createFileRoute("/_authenticated/deal-intelligence")({
 
 type Row = {
   id: string;
+  updated_at: string;
   title: string;
   postcode: string | null;
   purchase_price: number;
@@ -99,6 +102,8 @@ function DealIntelligencePage() {
   const list = useServerFn(listDealOpportunities);
   const create = useServerFn(createDealOpportunity);
   const start = useServerFn(startDealIntelligence);
+  const getRun = useServerFn(getDealIntelligenceRun);
+  const actionLock=useRef(false);
   const refreshMatches = useServerFn(refreshOpportunityMatches);
   const readMatches = useServerFn(listOpportunityMatches);
   const saveReadiness = useServerFn(setDealCommercialReadiness);
@@ -107,6 +112,10 @@ function DealIntelligencePage() {
   const [rows, setRows] = useState<Row[]>([]);
   const [matches, setMatches] = useState<Record<string, Match[]>>({});
   const [connected, setConnected] = useState(false);
+  const [loadState,setLoadState]=useState<"loading"|"ready"|"error">("loading");
+  const [review,setReview]=useState<{row:Row;serviceKey:"omniqora.deal-detective"|"omniqora.property-match"}|null>(null);
+  const [approved,setApproved]=useState(false);
+  const [runStatuses,setRunStatuses]=useState<Record<string,string>>({});
   const [open, setOpen] = useState(false);
   const [commercial, setCommercial] = useState<Row | null>(null);
   const [introducing, setIntroducing] = useState<{ matchId: string; investorRef: string } | null>(
@@ -126,12 +135,14 @@ function DealIntelligencePage() {
   });
 
   const load = async () => {
+    setLoadState("loading");
     try {
       const output = await list();
       setRows((output.rows ?? []) as Row[]);
       setConnected(output.omniqoraConnected);
-    } catch (error: any) {
-      toast.error(String(error?.message ?? error));
+      setLoadState("ready");
+    } catch {
+      setRows([]);setMatches({});setConnected(false);setLoadState("error");
     }
   };
 
@@ -165,24 +176,27 @@ function DealIntelligencePage() {
     }
   };
 
-  const analyse = async (
-    id: string,
-    serviceKey: "omniqora.deal-detective" | "omniqora.property-match",
-  ) => {
-    setBusy(`${serviceKey}:${id}`);
+  const analyse = async () => {
+    if(!review || !approved || actionLock.current) return;
+    const {row,serviceKey}=review;
+    actionLock.current=true;setBusy(`${serviceKey}:${row.id}`);
     try {
-      const output = await start({ data: { opportunityId: id, serviceKey } });
-      toast.success(
-        serviceKey === "omniqora.property-match"
-          ? `AI match review queued: ${output.status}`
-          : `Deal Detective queued: ${output.status}`,
-      );
-      await load();
-    } catch (error: any) {
-      toast.error(String(error?.message ?? error));
-    } finally {
-      setBusy(null);
-    }
+      const output=await start({data:{opportunityId:row.id,serviceKey,version:row.updated_at,reviewed:true}});
+      toast.success("Run receipt recorded: "+output.status);
+      setReview(null);setApproved(false);await load();
+    } catch(error:any) {
+      toast.error(String(error?.message??"Request could not be verified"));setReview(null);setApproved(false);await load();
+    } finally {actionLock.current=false;setBusy(null);}
+  };
+
+  const refreshRun=async(row:Row)=>{
+    if(!row.ai_run_id || actionLock.current) return;
+    actionLock.current=true;setBusy("run:"+row.id);
+    try {
+      const result=await getRun({data:{opportunityId:row.id,runId:row.ai_run_id}});
+      setRunStatuses(old=>({...old,[result.runId]:result.status}));
+    } catch {toast.error("Run status could not be verified.");}
+    finally {actionLock.current=false;setBusy(null);}
   };
 
   const findBuyers = async (id: string) => {
@@ -276,7 +290,7 @@ function DealIntelligencePage() {
         title="Deal intelligence"
         description="Underwrite seller opportunities, investigate discounts, match investors and attach reviewed DOMUREVA regeneration funding."
         actions={
-          <Button onClick={() => setOpen(true)}>
+          <Button className="min-h-11" disabled={loadState!=="ready" || busy!==null} onClick={() => setOpen(true)}>
             <Plus className="mr-2 h-4 w-4" />
             New opportunity
           </Button>
@@ -289,7 +303,7 @@ function DealIntelligencePage() {
             <BrainCircuit className="h-5 w-5 mb-2" />
             <div className="text-sm font-medium">Omniqora intelligence</div>
             <Badge variant="outline" className="mt-2">
-              {connected ? "tenant mapped" : "mapping required"}
+              {connected ? "Approved configuration; connection unverified" : "Not activated for this agency"}
             </Badge>
           </CardContent>
         </Card>
@@ -313,9 +327,12 @@ function DealIntelligencePage() {
         </Card>
       </div>
 
+      {loadState==="loading" && <p role="status" className="rounded-lg border p-4 text-sm">Loading authorised opportunities…</p>}
+      {loadState==="error" && <Card role="alert"><CardContent className="space-y-3 p-4"><p>Unable to verify your deal workspace.</p><Button type="button" variant="outline" className="min-h-11" onClick={()=>void load()}>Retry</Button></CardContent></Card>}
       <div className="grid gap-4 lg:grid-cols-2">
         {rows.map((row) => {
-          const economics = row.analysis?.economics ?? {};
+          let economics:ReturnType<typeof dealEconomics>|null=null;
+          try { economics=dealEconomics({purchasePrice:Number(row.purchase_price),conservativeExitValue:Number(row.conservative_exit_value),worksCost:Number(row.works_cost),otherCosts:Number(row.other_costs),investorProfitTarget:Number(row.investor_profit_target),proposedFee:Number(row.proposed_fee)}); } catch { /* No invented values for invalid records. */ }
           const domureva = row.analysis?.domureva;
           const rowMatches = matches[row.id] ?? [];
           const ready = row.fee_disclosed && row.seller_authority_confirmed;
@@ -341,7 +358,7 @@ function DealIntelligencePage() {
                   />
                   <Metric
                     label="Fee headroom"
-                    value={`£${Number(economics.feeHeadroom ?? 0).toLocaleString()}`}
+                    value={economics ? economics.feeHeadroom.toLocaleString("en-GB",{style:"currency",currency:"GBP"}) : "Review required"}
                   />
                   <Metric
                     label="Proposed fee"
@@ -349,10 +366,11 @@ function DealIntelligencePage() {
                   />
                   <Metric
                     label="Investor buffer"
-                    value={`£${Number(economics.investorBufferAfterFee ?? 0).toLocaleString()}`}
+                    value={economics ? economics.investorBufferAfterFee.toLocaleString("en-GB",{style:"currency",currency:"GBP"}) : "Review required"}
                   />
                 </div>
 
+                {economics && !economics.viableAtProposedFee && <p className="rounded-md border p-3 text-sm">The entered figures do not meet the investor profit target. Review assumptions before progressing.</p>}
                 <div className="flex flex-wrap gap-1.5">
                   <Badge variant={row.seller_authority_confirmed ? "secondary" : "outline"}>
                     <Handshake className="mr-1 h-3 w-3" />
@@ -398,8 +416,8 @@ function DealIntelligencePage() {
                   </Button>
                   <Button
                     size="sm"
-                    onClick={() => analyse(row.id, "omniqora.deal-detective")}
-                    disabled={!connected || busy === `omniqora.deal-detective:${row.id}`}
+                    onClick={() => {setReview({row,serviceKey:"omniqora.deal-detective"});setApproved(false);}}
+                    className="min-h-11" disabled={!connected || busy!==null}
                   >
                     {busy === `omniqora.deal-detective:${row.id}` ? (
                       <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -412,8 +430,8 @@ function DealIntelligencePage() {
                     <Button
                       size="sm"
                       variant="secondary"
-                      onClick={() => analyse(row.id, "omniqora.property-match")}
-                      disabled={!connected || busy === `omniqora.property-match:${row.id}`}
+                      onClick={() => {setReview({row,serviceKey:"omniqora.property-match"});setApproved(false);}}
+                      className="min-h-11" disabled={!connected || busy!==null}
                     >
                       <BrainCircuit className="mr-2 h-4 w-4" />
                       AI match review
@@ -421,6 +439,7 @@ function DealIntelligencePage() {
                   )}
                 </div>
 
+                {row.ai_run_id && <section className="space-y-2 rounded-lg border p-3"><p className="text-sm font-medium">Recorded intelligence run</p><p className="break-all text-xs text-muted-foreground">{row.ai_run_id}</p><p role="status" className="text-sm">{runStatuses[row.ai_run_id] ?? "Current provider status not checked"}</p><Button type="button" variant="outline" className="min-h-11" disabled={!connected || busy!==null} onClick={()=>void refreshRun(row)}>Check status</Button></section>}
                 {rowMatches.length > 0 && (
                   <div className="space-y-2 border-t pt-3">
                     <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -471,7 +490,7 @@ function DealIntelligencePage() {
             </Card>
           );
         })}
-        {rows.length === 0 && (
+        {loadState==="ready" && rows.length === 0 && (
           <Card className="border-dashed">
             <CardContent className="p-10 text-center text-sm text-muted-foreground">
               No deal opportunities yet.
@@ -480,6 +499,16 @@ function DealIntelligencePage() {
         )}
       </div>
 
+      <Dialog open={Boolean(review)} onOpenChange={value=>{if(!value&&!busy){setReview(null);setApproved(false);}}}>
+        <DialogContent className="max-h-[85dvh] overflow-y-auto">
+          <DialogHeader><DialogTitle>Review intelligence request</DialogTitle></DialogHeader>
+          <p className="text-sm">Send a reviewed opportunity reference and numeric deal assumptions to the approved Omniqora service. The request does not include the property title, address, postcode, document links, buyer names or contact details.</p>
+          {review?.serviceKey==="omniqora.property-match" && <p className="text-sm">This request also includes up to 25 candidate scores, budget ranges, completion periods and refurbishment preferences without investor identifiers.</p>}
+          <p className="text-sm text-muted-foreground">Results are advisory; no offer, introduction, payment or decision is authorised.</p>
+          <label className="flex min-h-11 items-center gap-3 text-sm"><Checkbox checked={approved} onCheckedChange={value=>setApproved(value===true)} disabled={busy!==null}/>I have reviewed these data categories and authorise this request.</label>
+          <DialogFooter><Button type="button" variant="outline" className="min-h-11" disabled={busy!==null} onClick={()=>{setReview(null);setApproved(false);}}>Cancel</Button><Button type="button" className="min-h-11" disabled={!approved||busy!==null||!connected} onClick={()=>void analyse()}>{busy?"Requesting…":"Request review"}</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent>
           <DialogHeader>

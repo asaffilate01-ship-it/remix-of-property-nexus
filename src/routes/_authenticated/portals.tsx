@@ -12,6 +12,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { PageHeader } from "@/components/PageHeader";
+import { IntegrationReadiness } from "@/components/IntegrationReadiness";
 import { toast } from "sonner";
 import { Copy, Globe, KeyRound, Loader2, RefreshCcw, Send, ShieldCheck } from "lucide-react";
 import { PORTAL_LIST, PORTAL_META, feedUrl, type PortalId } from "@/lib/portals";
@@ -47,6 +48,7 @@ function PortalsPage({userId}:{userId:string}){
   const secrets=providers.data?.secrets??{};
   return <div className="space-y-6">
     <PageHeader title="Portals & providers" description="Manage reviewed agency feed channels and provider settings." actions={<Button variant="outline" className="min-h-11" disabled={workspace.isFetching||channels.isFetching} onClick={()=>void refresh()}><RefreshCcw aria-hidden="true" className="mr-2 h-4 w-4"/>Refresh</Button>}/>
+    <IntegrationReadiness/>
     <Card><CardContent className="space-y-2 p-4 sm:p-6"><Label htmlFor="portal-agency">Agency workspace</Label><Select value={agencyId} onValueChange={setChoice} disabled={!agencies.length}><SelectTrigger id="portal-agency" className="min-h-11 w-full sm:max-w-md"><SelectValue placeholder="Select an authorised agency"/></SelectTrigger><SelectContent>{agencies.map(a=><SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>)}</SelectContent></Select><p className="text-xs text-muted-foreground">Only agency owners and managers with an authorised agent or administrator account can manage these channels.</p></CardContent></Card>
     {workspace.isError?<Card role="alert"><CardContent className="space-y-3 p-6"><p>Unable to verify your agency permissions.</p><Button onClick={()=>void workspace.refetch()}>Try again</Button></CardContent></Card>:workspace.isPending?<p role="status">Verifying workspaces…</p>:!agencyId?<p className="rounded-lg border p-4 text-sm text-muted-foreground">{agencies.length?"Choose an agency to continue.":"No manageable agency is available."}</p>:<Tabs key={agencyId} value={tab} onValueChange={setTab}>
       <TabsList className="grid h-auto min-h-11 w-full grid-cols-3 sm:w-auto sm:inline-flex"><TabsTrigger className="min-h-11" value="portals">Feeds</TabsTrigger><TabsTrigger className="min-h-11" value="providers">Providers</TabsTrigger><TabsTrigger className="min-h-11" value="activity">Activity</TabsTrigger></TabsList>

@@ -2,6 +2,8 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { scoreInvestorForDeal } from "@/lib/deal-screening";
+import { dealEconomics } from "@/lib/deal-economics";
+export { dealEconomics } from "@/lib/deal-economics";
 
 const uuid = z.string().uuid();
 const money = z.coerce.number().min(0).max(100_000_000);
@@ -58,33 +60,6 @@ const commercialReadinessSchema = z.object({
   sellerAuthorityReference: z.string().trim().max(500).optional().nullable(),
 });
 
-export function dealEconomics(input: {
-  purchasePrice: number;
-  conservativeExitValue: number;
-  worksCost: number;
-  otherCosts: number;
-  investorProfitTarget: number;
-  proposedFee: number;
-}) {
-  const feeHeadroom = Math.max(
-    0,
-    input.conservativeExitValue -
-      input.purchasePrice -
-      input.worksCost -
-      input.otherCosts -
-      input.investorProfitTarget,
-  );
-  const investorBufferAfterFee = feeHeadroom - input.proposedFee;
-  return {
-    acquisitionSubtotal: round(input.purchasePrice + input.proposedFee),
-    feeHeadroom: round(feeHeadroom),
-    investorBufferAfterFee: round(investorBufferAfterFee),
-    viableAtProposedFee: investorBufferAfterFee >= 0,
-  };
-}
-
-const round = (value: number) => Math.round(value * 100) / 100;
-
 export async function agencyAccess(supabase: any, userId: string) {
   const { data: roles, error: roleError } = await supabase.from("user_roles")
     .select("role").eq("user_id", userId);
@@ -125,22 +100,6 @@ export async function agencyAccess(supabase: any, userId: string) {
     .single();
   if (agency.error || !agency.data) throw new Error("Agency access required");
   return agency.data as { id: string; omniqora_tenant_id: string | null };
-}
-
-function omniqoraConfig() {
-  const endpoint = process.env.OMNIQORA_INTELLIGENCE_URL?.trim();
-  const token = process.env.OMNIQORA_SERVICE_TOKEN?.trim();
-  if (!endpoint || !token) throw new Error("Omniqora intelligence is not configured");
-  let url: URL;
-  try {
-    url = new URL(endpoint);
-  } catch {
-    throw new Error("Invalid Omniqora intelligence URL");
-  }
-  if (url.protocol !== "https:" || url.username || url.password) {
-    throw new Error("Omniqora intelligence must use HTTPS");
-  }
-  return { url: url.toString(), token };
 }
 
 async function fetchOpportunity(db: any, agencyId: string, opportunityId: string) {
@@ -193,7 +152,7 @@ export const listDealOpportunities = createServerFn({ method: "GET" })
     if (error) throw new Error(error.message);
     return {
       agencyId: agency.id,
-      omniqoraConnected: Boolean(agency.omniqora_tenant_id),
+      omniqoraConnected: Boolean((await import("@/lib/omniqora-connection.server")).resolveOmniqoraConnection(process.env, agency)),
       rows: data ?? [],
     };
   });
@@ -470,7 +429,9 @@ export const introduceMatch = createServerFn({ method: "POST" })
 const startSchema = z.object({
   opportunityId: uuid,
   serviceKey: service.default("omniqora.deal-detective"),
-});
+  version: z.string().datetime({offset:true}),
+  reviewed: z.literal(true),
+}).strict();
 
 export const startDealIntelligence = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -483,7 +444,12 @@ export const startDealIntelligence = createServerFn({ method: "POST" })
 
     const db = context.supabase as any;
     const row = await fetchOpportunity(db, agency.id, data.opportunityId);
-    const { url, token } = omniqoraConfig();
+    if(row.updated_at!==data.version) throw new Error("Opportunity changed. Review the current record before requesting intelligence.");
+    const { resolveAgencyId }=await import("@/lib/portals-core.server");
+    await resolveAgencyId(context.supabase,context.userId,agency.id);
+    const { resolveOmniqoraConnection, requestOmniqora, omniqoraRequestKey, minimizeOmniqoraMatches }=await import("@/lib/omniqora-connection.server");
+    const connection=resolveOmniqoraConnection(process.env,agency);
+    if(!connection) throw new Error("Omniqora is not approved for this agency.");
 
     const economics = dealEconomics({
       purchasePrice: Number(row.purchase_price),
@@ -498,13 +464,14 @@ export const startDealIntelligence = createServerFn({ method: "POST" })
     if (data.serviceKey === "omniqora.property-match") {
       const matches = await db
         .from("deal_matches")
-        .select("score,reasons,investor_profiles(id,min_budget,max_budget,areas,strategies,funding_status,completion_days,accepts_refurbishment,accepts_council_scheme)")
+        .select("score,investor_profiles!inner(agency_id,min_budget,max_budget,completion_days,accepts_refurbishment,accepts_council_scheme)")
+        .eq("investor_profiles.agency_id",agency.id)
         .eq("agency_id", agency.id)
         .eq("opportunity_id", row.id)
         .order("score", { ascending: false })
         .limit(25);
       if (matches.error) throw new Error(matches.error.message);
-      candidateMatches = matches.data ?? [];
+      candidateMatches = minimizeOmniqoraMatches(matches.data ?? []);
     }
 
     const goal =
@@ -512,16 +479,9 @@ export const startDealIntelligence = createServerFn({ method: "POST" })
         ? "Review the supplied deterministic buyer matches. Re-rank only from the supplied criteria and explain material mismatches or missing information. Do not invent buyer funding, property value or legal conclusions."
         : "Review this Gabley property opportunity using only supplied evidence. Explain price/discount risks, missing evidence and next human checks. Do not invent valuations, seller motivation, funding or legal conclusions.";
 
-    const response = await fetch(url, {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${token}`,
-        "content-type": "application/json",
-      },
-      signal: AbortSignal.timeout(30_000),
-      body: JSON.stringify({
+    const body = await requestOmniqora(connection, {
         operation: "run.start",
-        tenantId: agency.omniqora_tenant_id,
+        tenantId: connection.tenantId,
         productKey: "gabley",
         serviceKey: data.serviceKey,
         profile:
@@ -532,12 +492,10 @@ export const startDealIntelligence = createServerFn({ method: "POST" })
               : "transaction",
         goal,
         maxSteps: 8,
-        inputVersion: "gabley.deal-intelligence.v2",
+        inputVersion: "gabley.deal-intelligence.v3",
         context: {
           opportunityId: row.id,
-          title: row.title,
-          postcode: row.postcode,
-          source: row.source,
+          title: "Reviewed property opportunity",
           askingPrice: row.asking_price,
           purchasePrice: row.purchase_price,
           conservativeExitValue: row.conservative_exit_value,
@@ -549,21 +507,10 @@ export const startDealIntelligence = createServerFn({ method: "POST" })
           feeDisclosed: row.fee_disclosed,
           sellerAuthorityConfirmed: row.seller_authority_confirmed,
           economics,
-          domurevaCaseRef: row.domureva_case_ref,
           candidateMatches,
         },
-        sourceRefs: Array.isArray(row.source_refs)
-          ? row.source_refs
-              .filter((value: unknown): value is string => typeof value === "string")
-              .slice(0, 200)
-          : [],
-      }),
-    });
-
-    const body = await response.json().catch(() => ({}));
-    if (!response.ok || typeof body?.runId !== "string") {
-      throw new Error(body?.error || "Omniqora intelligence request was refused");
-    }
+        sourceRefs: [],
+    },omniqoraRequestKey(agency.id,row.id,row.updated_at,data.serviceKey));
 
     const update = await db
       .from("deal_opportunities")
@@ -580,36 +527,25 @@ export const startDealIntelligence = createServerFn({ method: "POST" })
         },
       })
       .eq("id", row.id)
-      .eq("agency_id", agency.id);
-    if (update.error) throw new Error(update.error.message);
+      .eq("agency_id", agency.id)
+      .eq("updated_at",data.version)
+      .select("id").maybeSingle();
+    if (update.error || !update.data) throw new Error("Run may have started but local recording could not be confirmed. Do not retry until the integration operator has reconciled it.");
 
     return { runId: body.runId, status: body.status, serviceKey: data.serviceKey };
   });
 
 export const getDealIntelligenceRun = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator((value: unknown) => z.object({ runId: uuid }).parse(value))
-  .handler(async ({ data, context }) => {
-    const agency = await agencyAccess(context.supabase, context.userId);
-    if (!agency.omniqora_tenant_id) {
-      throw new Error("This agency is not mapped to an Omniqora tenant yet");
-    }
-    const { url, token } = omniqoraConfig();
-    const response = await fetch(url, {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${token}`,
-        "content-type": "application/json",
-      },
-      signal: AbortSignal.timeout(30_000),
-      body: JSON.stringify({
-        operation: "run.get",
-        tenantId: agency.omniqora_tenant_id,
-        productKey: "gabley",
-        runId: data.runId,
-      }),
-    });
-    const body = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(body?.error || "Unable to read Omniqora intelligence run");
-    return body;
+  .validator((value:unknown)=>z.object({opportunityId:uuid,runId:uuid}).strict().parse(value))
+  .handler(async ({data,context})=>{
+    const agency=await agencyAccess(context.supabase,context.userId);
+    const row=await fetchOpportunity(context.supabase as any,agency.id,data.opportunityId);
+    if(row.ai_run_id!==data.runId) throw new Error("Run is not associated with this opportunity");
+    const {resolveAgencyId}=await import("@/lib/portals-core.server");
+    await resolveAgencyId(context.supabase,context.userId,agency.id);
+    const {resolveOmniqoraConnection,requestOmniqora}=await import("@/lib/omniqora-connection.server");
+    const connection=resolveOmniqoraConnection(process.env,agency);
+    if(!connection) throw new Error("Omniqora is not approved for this agency.");
+    return requestOmniqora(connection,{operation:"run.get",tenantId:connection.tenantId,productKey:"gabley",runId:data.runId},undefined,data.runId);
   });

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { streamHmlrCsvRows, normalizeHmlrRecord, HMLR_ATTRIBUTION } from "../src/lib/hmlr-ingestion.ts";
+import { streamHmlrCsvRows, normalizeHmlrRecord, HMLR_ATTRIBUTION, prepareHmlrImport, validateHmlrBatchReceipt } from "../src/lib/hmlr-ingestion.ts";
 import {
   PROPERTYDATA_LISTS, approvedPropertyDataUrl, normalisePropertyDataRecord,
   normalisePropertyDataResults,
@@ -82,4 +82,26 @@ test("licensing and website-host boundaries fail closed",()=>{
   assert.equal(normalisePropertyDataRecord({id:"R10100",price:100000,postcode:""},new Date()),null);
   assert.throws(()=>normalisePropertyDataResults({status:"error",properties:[]},new Date()),/valid/);
   assert.ok(PROPERTYDATA_LISTS.includes("reduced-properties"));
+});
+
+test("HMLR source preflight rejects incomplete, invalid and future sale rows",async()=>{
+  const good=row("{VALID}",275000,"2026-04-20 00:00","LU1 2AA");
+  const future=row("{FUTURE}",275000,"2027-04-20 00:00","LU1 2AA");
+  async function* source(text:string){yield text;}
+  const staged:unknown[]=[];
+  const valid=await prepareHmlrImport(source(good+"\n"+row("{DELETE}",275000,"2026-04-20 00:00","LU1 2AA","D")),"2026-12-01",10,async batch=>{staged.push(...batch);});
+  assert.deepEqual(valid,{read:2,invalid:0,valid:2,deletions:1});
+  assert.equal(staged.length,2);
+  for(const text of ["",future,good+"\n"+future,good+"\n\"unterminated"]) {
+    await assert.rejects(prepareHmlrImport(source(text),"2026-12-01",10,async()=>{}));
+  }
+  await assert.rejects(prepareHmlrImport(source(good+"\n"+good),"2026-12-01",1,async()=>{}),/maximum/);
+});
+test("HMLR receipt counts must reconcile exactly; no inferred applied batches",()=>{
+  assert.deepEqual(validateHmlrBatchReceipt([{applied:2,ignored:1}],3),{applied:2,ignored:1});
+  for(const invalid of [null,[],[{applied:2,ignored:0}],[{applied:-1,ignored:4}],[{applied:"2",ignored:1}]]) assert.throws(()=>validateHmlrBatchReceipt(invalid,3),/receipt/);
+});
+test("HMLR rejects broken byte sequences rather than storing replacement characters",async()=>{
+  async function* chunks(){yield new Uint8Array([0xff,0xfe]);}
+  await assert.rejects(async()=>{for await(const _ of streamHmlrCsvRows(chunks())){}});
 });

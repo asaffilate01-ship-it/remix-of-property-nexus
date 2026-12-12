@@ -17,6 +17,9 @@ export function normalizeSiteUrl(value: string | undefined): string {
 export const SITE_URL = normalizeSiteUrl(import.meta.env?.VITE_SITE_URL);
 
 export function siteUrl(path = "/"): string {
+  const base = new URL(`${SITE_URL}/`);
+  if (path.includes("\\") || [...path].some(c => c.charCodeAt(0) <= 31 || c.charCodeAt(0) === 127)) return new URL("/", base).toString();
   const localPath = `/${path.replace(/^\/+/, "")}`;
-  return new URL(localPath, `${SITE_URL}/`).toString();
+  const destination = new URL(localPath, base);
+  return destination.origin === base.origin ? destination.toString() : new URL("/", base).toString();
 }

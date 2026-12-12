@@ -51,8 +51,9 @@ function stripMarkup(value: unknown): string {
 function publicUrl(appUrl: string, path: unknown): string {
   const base = validatePublicAppUrl(appUrl);
   const candidate = stringValue(path, "/");
-  const safePath = candidate.startsWith("/") && !candidate.startsWith("//") ? candidate : "/";
-  return new URL(safePath, base).toString();
+  const safePath = candidate.startsWith("/") && !candidate.startsWith("//") && !candidate.includes("\\") && ![...candidate].some(c => c.charCodeAt(0) <= 31 || c.charCodeAt(0) === 127) ? candidate : "/";
+  const destination = new URL(safePath, base);
+  return destination.origin === base.origin ? destination.toString() : new URL("/", base).toString();
 }
 
 export function validatePublicAppUrl(appUrl: string): URL {

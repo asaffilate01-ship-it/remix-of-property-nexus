@@ -49,6 +49,11 @@ describe("verifyWebhook", () => {
     );
   });
 
+  test("rejects oversized webhook bodies before parsing", async () => {
+    const now = String(Math.floor(Date.now() / 1000));
+    await assert.rejects(verifyWebhook(signedRequest("x".repeat(1024*1024+1),now),"sandbox"),/too large/);
+  });
+
   test("rejects replayed and malformed events", async () => {
     const stale = String(Math.floor(Date.now() / 1000) - 601);
     const body = JSON.stringify({ id: "evt_test", type: "test", data: { object: {} } });

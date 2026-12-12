@@ -29,8 +29,14 @@ jobs:
         run: |
           if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_ROLE_KEY" ]; then
             echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "Gabley Supabase import secrets not connected; scheduled job safely skipped."
+            echo "::warning::Gabley Supabase import secrets not connected; no import occurred."
+            echo "### Land Registry refresh: not run (configuration missing)" >> "$GITHUB_STEP_SUMMARY"
+            if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then exit 1; fi
           else
+            if [ "${SUPABASE_URL%/}" != "https://klroruhutndtvxsapvcb.supabase.co" ]; then
+              echo "::error::Configured database is not the approved Gabley project."
+              exit 1
+            fi
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           fi
       - uses: actions/setup-node@v7
@@ -66,6 +72,7 @@ jobs:
           set -euo pipefail
           npm run hmlr:import -- --file /tmp/hmlr-monthly.csv \
             --release "$HMLR_RELEASE_ON" --confirm
+          echo "### Land Registry refresh: import and receipt reconciliation passed" >> "$GITHUB_STEP_SUMMARY"
       - name: Clean temporary official source file
         if: always()
         run: rm -f /tmp/hmlr-monthly.csv /tmp/hmlr-headers.txt

@@ -8,6 +8,13 @@ export const PROPERTY_SERVICES=[
  {id:"domureva",name:"DOMUREVA",category:"Regeneration",detail:"Discuss vacant-property restoration and potential funding requirements; eligibility is not assessed here."},
  {id:"insure360",name:"Insure360",category:"Insurance",detail:"Prepare questions for an insurance provider; no quote or cover is issued here."},
  {id:"omniqora",name:"Omniqora",category:"Communications",detail:"Explore coordinated enquiries and follow-up workflows."},
+ {id:"quantivara",name:"Quantivara",category:"Cost planning",detail:"Prepare a quantity surveying or works-cost enquiry; no estimate is certified here."},
+ {id:"ai-construction",name:"AI Construction",category:"Construction",detail:"Discuss construction planning, delivery and evidence; no project is created."},
+ {id:"premisora",name:"Premisora",category:"Planning",detail:"Explore planning feasibility; no planning decision is made here."},
+ {id:"immoviq",name:"Immoviq",category:"Property intelligence",detail:"Discuss evidence-based property research and analysis."},
+ {id:"yourfirstflip",name:"YourFirstFlip",category:"Investment",detail:"Prepare a feasibility enquiry; no offer, return or purchase is promised."},
+ {id:"leadlens",name:"LeadLens",category:"Agency growth",detail:"Discuss consented enquiry handoffs; no lead is transferred."},
+ {id:"zoryn-pay",name:"Zoryn Pay",category:"Payments",detail:"Explore authorised payment integration requirements; no payment is initiated."},
 ] as const;
 export type PropertyServiceId=typeof PROPERTY_SERVICES[number]["id"];
 export function propertyServices(input:{country:string;dismissed?:readonly string[];owned?:readonly string[];limit?:number}){

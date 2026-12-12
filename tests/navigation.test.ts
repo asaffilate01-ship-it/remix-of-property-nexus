@@ -35,6 +35,7 @@ describe("role-aware navigation", () => {
     const destinations = new Set(
       APP_ROLES.flatMap((role) => [
         ...commandNavigationForRole(role).map((item) => item.to),
+        ...mobileTabsForRole(role).map((item) => item.to),
         ...commandActionsForRole(role).map((item) => item.to),
       ]),
     );
@@ -78,4 +79,12 @@ describe("role-aware navigation", () => {
     assert.deepEqual(searchResourcesForRole("tenant"), ["workOrders"]);
     assert.equal(searchResourcesForRole("agent").includes("contacts"), true);
   });
+});
+
+test("primary mobile tabs expose the most frequent role workflows", () => {
+  assert.deepEqual(mobileTabsForRole("agent").map(item=>item.to), ["/dashboard","/properties","/viewings","/inbox"]);
+  assert.deepEqual(mobileTabsForRole("landlord").map(item=>item.to), ["/portal/landlord","/properties","/statements","/work-orders"]);
+  assert.deepEqual(mobileTabsForRole("contractor").map(item=>item.to), ["/dashboard","/work-orders","/evidence","/inbox"]);
+  assert.ok(mobileTabsForRole("buyer").some(item=>item.to==="/saved-properties"));
+  for (const role of APP_ROLES) assert.equal(new Set(mobileTabsForRole(role).map(item=>item.to)).size,4);
 });

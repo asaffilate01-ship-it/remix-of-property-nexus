@@ -4,6 +4,7 @@ import { updateWorkOrderState } from "@/lib/work-order-state.functions";
 import { MaintenancePlanning } from "@/components/maintenance/MaintenancePlanning";
 import { maintenanceReview, maintenanceReviewLabels } from "@/lib/maintenance-review";
 import { MaintenanceCoordination } from "@/components/maintenance/MaintenanceCoordination";
+import { CraftvaroReferenceReview } from "@/components/maintenance/CraftvaroReferenceReview";
 import { ContractorVisitLinks } from "@/components/maintenance/ContractorVisitLinks";
 import { allowedWorkOrderStatuses, canManageWorkOrders, WORK_ORDER_PRIORITIES, type WorkOrderStatus, type WorkOrderPriority } from "@/lib/work-order-state";
 import { roleCanAccessPath } from "@/lib/route-access";
@@ -172,6 +173,7 @@ function WorkOrderDetail() {
       </div>
       {canManageWorkOrders(role)&&<MaintenancePlanning key={user.id+":"+id+":"+data.updated_at} order={data} userId={user.id} canManage={true} busy={busy}/>}
       <MaintenanceCoordination key={user.id + ":" + id} id={id} userId={user.id} version={data.updated_at} />
+      {canManageWorkOrders(role) && data.property_id && data.status !== "completed" && data.status !== "cancelled" && data.priority !== "emergency" && <CraftvaroReferenceReview key={user.id+":"+id+":"+data.updated_at} id={id} version={data.updated_at} busy={busy} />}
       {canManageWorkOrders(role)&&<ContractorVisitLinks key={user.id+":"+id} id={id} userId={user.id} version={data.updated_at}/>}
 
     </div>

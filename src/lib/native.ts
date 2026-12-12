@@ -50,6 +50,7 @@ export async function openExternal(url: string): Promise<void> {
 export function initNativeShell(navigateBack: () => void): () => void {
   if (!isNativeApp()) return () => {};
 
+  let disposed = false;
   let cleanup: () => void = () => {};
 
   void (async () => {
@@ -60,13 +61,16 @@ export function initNativeShell(navigateBack: () => void): () => void {
         import("@capacitor/app"),
       ]);
 
+      if (disposed) return;
       await StatusBar.setStyle({ style: Style.Dark }).catch(() => {});
       if (nativePlatform() === "android") {
         await StatusBar.setBackgroundColor({ color: "#0f172a" }).catch(() => {});
       }
       await SplashScreen.hide().catch(() => {});
 
+      if (disposed) return;
       const handle = await App.addListener("backButton", ({ canGoBack }) => {
+        if (disposed) return;
         if (canGoBack) {
           navigateBack();
         } else {
@@ -74,12 +78,13 @@ export function initNativeShell(navigateBack: () => void): () => void {
         }
       });
       cleanup = () => {
-        void handle.remove();
+        void handle.remove().catch(() => {});
       };
+      if (disposed) cleanup();
     } catch {
       /* noop — native plugins unavailable */
     }
   })();
 
-  return () => cleanup();
+  return () => { disposed = true; cleanup(); };
 }

@@ -138,7 +138,7 @@ export async function runProductionSmoke(
     checks.push("HTML security and cache policy");
   }
 
-  for(const path of ["/marketplace","/auth","/business","/for-landlords","/for-agents","/property-for-sale","/property-to-rent"]){
+  for(const path of ["/marketplace","/auth","/business","/for-landlords","/for-agents","/property-for-sale","/property-to-rent","/contact"]){
     const response=await request(path,"Public "+path);
     if(response){
       if(response.status!==200)errors.push("Public "+path+" returned HTTP "+response.status+"; expected public HTML without preview password");
