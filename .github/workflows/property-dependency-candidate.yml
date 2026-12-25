@@ -1,0 +1,37 @@
+name: Isolated dependency repair candidate
+on:
+  push:
+    branches: [property-network/dependency-repair-candidate-20261225]
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - name: Resolve lock without lifecycle scripts or forced major upgrades
+        run: |
+          cp package.json /tmp/property-package-before.json
+          cp package-lock.json /tmp/property-lock-before.json
+          npm install --package-lock-only --ignore-scripts --no-fund
+          npm audit fix --package-lock-only --ignore-scripts --no-fund || true
+          node <<'NODE'
+          const fs=require('node:fs'), crypto=require('node:crypto');
+          const before=JSON.parse(fs.readFileSync('/tmp/property-lock-before.json')), after=JSON.parse(fs.readFileSync('package-lock.json'));
+          for(const k of new Set([...Object.keys(before.packages||{}), ...Object.keys(after.packages||{})])) {
+            if(JSON.stringify(before.packages[k])!==JSON.stringify(after.packages[k])) console.log('PROPERTY_LOCK_PATCH '+JSON.stringify([k,after.packages[k]??null]));
+          }
+          const meta={...after};delete meta.packages;console.log('PROPERTY_LOCK_META '+JSON.stringify(meta));
+          console.log('PROPERTY_PACKAGE '+JSON.stringify(JSON.parse(fs.readFileSync('package.json'))));
+          console.log('PROPERTY_LOCK_HASH '+crypto.createHash('sha256').update(JSON.stringify(after)).digest('hex'));
+          NODE
+      - name: Verify frozen install without scripts
+        run: npm ci --ignore-scripts --no-fund
+      - name: Production security gate
+        run: npm audit --omit=dev --audit-level=high
