@@ -22,6 +22,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - run: node --test tests/omniqora-property-review.test.mjs
       - run: npm ci
       - name: Verify native CLI and TypeScript lint tooling load
         run: |
