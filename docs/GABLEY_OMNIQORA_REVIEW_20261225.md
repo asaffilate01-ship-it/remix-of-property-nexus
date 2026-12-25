@@ -1,0 +1,9 @@
+# Gabley -> Omniqora property review (source-side pilot preparation)
+
+The adapter in integration/omniqora uses the version-one metadata-only contract from Omniqora PR #309. The worker accepts a leased review claim from a trusted source queue, independently rechecks its binding through an injected server port, sends via the exact service credential and records only a valid receipt via a fenced acknowledgement. It is disabled unless explicitly enabled. No customer content, order ID, property address, actor ID or contact is transmitted. The receipt is not an approval or contractor booking.
+
+The review-only SQL proposal establishes private agency mapping, deny-by-default grants, durable deduplication by exact work-order version and authenticated manager staging. It is NOT applied or called by the current UI. Generate an append-only migration and update the manifest once isolated database tests prove effective policies. Do not enable until the source claim/ack SQL, operator binding resolver, explicit manager workflow, retries, mapping rotation/revocation, credential storage, two-agency and role acceptance pass. The worker ports are injected, tested with synthetic data, and intentionally not configured to live endpoints.
+
+Existing PR #54 retains its verified review-only Craftvaro reference; do not dispatch from either reference. Review staging never authorises repair work. Closed or emergency work, stale version, wrong property, revoked mapping, expired lease and wrong agency are blocked. Agent/landlord roles only; admin requires separate MFA-safe review handling. No private data copied, live API called, migration applied, external credentials configured, payments or external messages.
+
+The source lease port must serialize occurred_at as canonical UTC ISO text with milliseconds (Date.toISOString) from the persisted value; retries never regenerate it.
