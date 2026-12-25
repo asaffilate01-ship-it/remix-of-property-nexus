@@ -69,7 +69,7 @@ REVOKE ALL ON FUNCTION public.stage_gabley_property_review(uuid,timestamptz) FRO
 GRANT EXECUTE ON FUNCTION public.stage_gabley_property_review(uuid,timestamptz) TO authenticated;
 -- Every worker operation revalidates the exact source, actor and immutable destination.
 CREATE FUNCTION public.gabley_review_is_current(q public.property_review_outbox)
-RETURNS boolean LANGUAGE sql SECURITY DEFINER SET search_path='' AS $
+RETURNS boolean LANGUAGE sql SECURITY DEFINER SET search_path='' AS $$
  SELECT EXISTS(
    SELECT 1 FROM public.property_review_bindings b
    JOIN public.work_orders o ON o.id=q.order_id AND o.agency_id=q.agency_id
@@ -81,13 +81,13 @@ RETURNS boolean LANGUAGE sql SECURITY DEFINER SET search_path='' AS $
      AND u.primary_role IN ('agent','landlord')
      AND public.is_agency_member(q.agency_id,q.requested_by) IS TRUE
  );
-$;
+$$;
 REVOKE ALL ON FUNCTION public.gabley_review_is_current(public.property_review_outbox) FROM PUBLIC,anon,authenticated;
 -- Explicit single-agency lease. Quarantine only expired/unleased stale rows;
 -- active claims can no longer acknowledge after revocation.
 CREATE FUNCTION public.claim_gabley_property_review(p_agency uuid)
 RETURNS TABLE("reviewId" uuid,"agencyId" uuid,"mappingId" uuid,"tenantId" uuid,"leaseToken" uuid,"occurredAt" text)
-LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $
+LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE q public.property_review_outbox%ROWTYPE;
 BEGIN
  IF p_agency IS NULL THEN RETURN; END IF;
@@ -108,24 +108,24 @@ BEGIN
  WHERE id=q.id RETURNING * INTO q;
  RETURN QUERY SELECT q.id,q.agency_id,q.mapping_id,q.omniqora_tenant_id,q.lease_token,
     to_char(q.occurred_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"');
-END; $;
+END; $$;
 REVOKE ALL ON FUNCTION public.claim_gabley_property_review(uuid) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.claim_gabley_property_review(uuid) TO service_role;
 
 -- Recheck immediately before transport. Source and binding changes after this
 -- call are fenced at acknowledgement; receiver remains receipt-only.
 CREATE FUNCTION public.verify_gabley_property_review_lease(p_review uuid,p_agency uuid,p_mapping uuid,p_tenant uuid,p_token uuid)
-RETURNS boolean LANGUAGE sql SECURITY DEFINER SET search_path='' AS $
+RETURNS boolean LANGUAGE sql SECURITY DEFINER SET search_path='' AS $$
  SELECT EXISTS(SELECT 1 FROM public.property_review_outbox q
  WHERE q.id=p_review AND q.agency_id=p_agency AND q.mapping_id=p_mapping AND q.omniqora_tenant_id=p_tenant
  AND q.state='pending' AND q.lease_token=p_token AND q.lease_expires_at>clock_timestamp()
  AND public.gabley_review_is_current(q) IS TRUE);
-$;
+$$;
 REVOKE ALL ON FUNCTION public.verify_gabley_property_review_lease(uuid,uuid,uuid,uuid,uuid) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.verify_gabley_property_review_lease(uuid,uuid,uuid,uuid,uuid) TO service_role;
 
 CREATE FUNCTION public.ack_gabley_property_review(p_review uuid,p_agency uuid,p_mapping uuid,p_tenant uuid,p_token uuid,p_receipt uuid)
-RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE q public.property_review_outbox%ROWTYPE;
 BEGIN
  IF p_receipt IS NULL THEN RETURN false; END IF;
@@ -135,7 +135,7 @@ BEGIN
  IF NOT FOUND OR q.lease_expires_at<=clock_timestamp() OR public.gabley_review_is_current(q) IS NOT TRUE THEN RETURN false; END IF;
  UPDATE public.property_review_outbox SET state='received',receipt_id=p_receipt,lease_token=NULL,lease_expires_at=NULL WHERE id=q.id;
  RETURN true;
-END; $;
+END; $$;
 REVOKE ALL ON FUNCTION public.ack_gabley_property_review(uuid,uuid,uuid,uuid,uuid,uuid) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.ack_gabley_property_review(uuid,uuid,uuid,uuid,uuid,uuid) TO service_role;
 -- No scheduled worker, configuration or live migrations in this proposal.
