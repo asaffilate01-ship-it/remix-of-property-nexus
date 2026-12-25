@@ -1,0 +1,40 @@
+name: Dependency compatibility and exact lock candidate
+on:
+  push:
+    branches: [property-network/dependency-candidate-v2-20261225]
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - name: Resolve exact candidate lock without force
+        run: |
+          npm install --package-lock-only --ignore-scripts --no-fund
+          npm audit fix --package-lock-only --ignore-scripts --no-fund || true
+          node <<'NODE'
+          const fs=require('node:fs'), z=require('node:zlib'), c=require('node:crypto');
+          for(const file of ['package.json','package-lock.json']) {
+            const raw=fs.readFileSync(file), b64=z.gzipSync(raw).toString('base64');
+            console.log('PROPERTY_HASH '+file+' '+c.createHash('sha256').update(raw).digest('hex'));
+            for(let i=0;i<b64.length;i+=4096) console.log('PROPERTY_B64 '+file+' '+(i/4096)+' '+b64.slice(i,i+4096));
+          }
+          NODE
+      - name: Verify frozen install
+        run: npm ci
+      - name: Test
+        run: npm run check
+      - name: Build
+        run: npm run build
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Production security gate
+        if: always()
+        run: npm audit --omit=dev --audit-level=high
