@@ -1,0 +1,33 @@
+name: Property outbox isolated PostgreSQL
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      pg:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: synthetic-fixture-only
+          POSTGRES_DB: property_test
+        options: >-
+          --health-cmd "pg_isready -U postgres -d property_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Exercise proposal in disposable database
+        env:
+          PG_CONTAINER: ${{ job.services.pg.id }}
+        run: |
+          docker exec -i "$PG_CONTAINER" psql -U postgres -d property_test -v ON_ERROR_STOP=1 < tests/sql/property-outbox-fixture.sql
+          docker exec -i "$PG_CONTAINER" psql -U postgres -d property_test -v ON_ERROR_STOP=1 < docs/sql/GABLEY_OMNIQORA_REVIEW_OUTBOX_PROPOSAL.sql
+          docker exec -i "$PG_CONTAINER" psql -U postgres -d property_test -v ON_ERROR_STOP=1 < tests/sql/property-outbox-acceptance.sql
